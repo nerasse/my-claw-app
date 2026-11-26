@@ -1025,6 +1025,18 @@ class ChatStoreImpl {
   }
 
   /**
+   * What a stop claim found. The one the composer has to act on is `idle`: nothing was running, so
+   * no run end is coming and a mark armed against a stale page would spin for good.
+   *
+   * `stopped` keeps the spinner: the abort travels and its own end lifts everything. `stopping` is
+   * a second press's answer and changes nothing -- a stop is already in flight.
+   */
+  resolveStop(threadId: string, outcome: 'stopped' | 'stopping' | 'idle'): void {
+    if (outcome !== 'idle') return;
+    if (this.liftStops(threadId)) this.emit();
+  }
+
+  /**
    * The server says a stop was claimed on this thread and the work it aborts has not departed.
    *
    * One frame per cycle, replayed to a window that syncs while it holds, so it is kept even when

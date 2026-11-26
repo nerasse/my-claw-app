@@ -264,3 +264,38 @@ describe('the state the server sends', () => {
     expect(chatStore.isStopping(THREAD)).toBe(false);
   });
 });
+
+/**
+ * The typed answer to a Stop claim (`chat.stop.result`).
+ *
+ * The mark is armed from what this device believes, and a page can name a run the server has
+ * already finished -- a background child whose end frame the window missed, a listing read a
+ * moment before the run settled. The server then answers "Nothing running." and no `chat.run.end`
+ * is ever coming, so the spinner the press turned on had nothing left to lift it (owner,
+ * 2026-11-26: "j'ai un message dans le chat en mode stopped" under a button that never stopped
+ * turning). The answer itself is the witness that ends that cycle.
+ */
+describe('the answer to a stop claim', () => {
+  test('idle lifts a mark armed against a run the server no longer has', () => {
+    chatStore.startRun(THREAD, 'stale');
+    expect(chatStore.claimStop(THREAD)).toBe(true);
+    route({ type: 'chat.stop.result', threadId: THREAD, outcome: 'idle' });
+    expect(chatStore.isStopping(THREAD)).toBe(false);
+  });
+
+  test('stopped keeps it: the abort travels and its own end lifts everything', () => {
+    chatStore.startRun(THREAD, 'r1');
+    expect(chatStore.claimStop(THREAD)).toBe(true);
+    route({ type: 'chat.stop.result', threadId: THREAD, outcome: 'stopped' });
+    expect(chatStore.isStopping(THREAD)).toBe(true);
+    route({ type: 'chat.run.end', threadId: THREAD, reason: 'aborted' });
+    expect(chatStore.isStopping(THREAD)).toBe(false);
+  });
+
+  test('stopping changes nothing: a stop is already in flight', () => {
+    chatStore.startRun(THREAD, 'r1');
+    expect(chatStore.claimStop(THREAD)).toBe(true);
+    route({ type: 'chat.stop.result', threadId: THREAD, outcome: 'stopping' });
+    expect(chatStore.isStopping(THREAD)).toBe(true);
+  });
+});

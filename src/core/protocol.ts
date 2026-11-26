@@ -139,6 +139,22 @@ export interface RunStoppingFrame {
 }
 
 /**
+ * What a stop claim found, typed: the composer's own answer.
+ *
+ * The chat draws the spoken version as a command result ("Stopped.", "Nothing running."), and
+ * this one is for the button. `idle` is why it exists: a window whose page still marked a run
+ * active pressed Stop, nothing was running on the server, and no `chat.run.end` was ever coming
+ * to lift the spinner -- so the button span for good under a chat that had already said nothing
+ * was running (owner, 2026-11-26). `stopped` keeps the spinner: the abort travels and its end
+ * follows. `stopping` changes nothing, a stop was already in flight.
+ */
+export interface ChatStopResultFrame {
+  type: 'chat.stop.result';
+  threadId: string;
+  outcome: 'stopped' | 'stopping' | 'idle';
+}
+
+/**
  * The wait before a model call's first output, on the bubble that call opened. Two shapes, in the
  * order they happen:
  *
@@ -3172,6 +3188,7 @@ export type ServerFrame =
   | RunStartFrame
   | RunEndFrame
   | RunStoppingFrame
+  | ChatStopResultFrame
   | TurnWaitFrame
   | StreamStartFrame
   | StreamDeltaFrame
@@ -3313,6 +3330,7 @@ const FRAME_TYPES: Record<ServerFrame['type'], true> = objectOf([
   'chat.run.start',
   'chat.run.end',
   'chat.run.stopping',
+  'chat.stop.result',
   'chat.turn.wait',
   'chat.stream.start',
   'chat.stream.delta',

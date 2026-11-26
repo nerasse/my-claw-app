@@ -39,6 +39,7 @@ const HISTORY_LIMIT = 50;
 import {
   encodeAgentsConfigGet,
   encodeSessionSync,
+  encodeSessionList,
   encodeModelGet,
   encodeSessionHistory,
   encodeSubAgentsList,
@@ -360,6 +361,11 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
       if (frame.threadId === activeThreadId()) {
         connection.send(encodeModelGet(frame.threadId)).catch(() => {});
       }
+      // A child's run ending changes what its parent conversation is still waiting on: the
+      // drawer's "1 sub-agent working" badge reads that count off the listing, and nothing else
+      // refreshes it while the owner stays in the child's chat -- the badge stayed up over an
+      // idle child (owner, 2026-11-26).
+      if (isSubAgentThread(frame.threadId)) connection.send(encodeSessionList()).catch(() => {});
       break;
     }
     case 'chat.run.stopping':
@@ -369,6 +375,12 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
       // mid-stop is handed back. Silent besides the state, like the compaction: a stop is not
       // activity, and nothing in the drawer rings for it.
       chatStore.markStopping(frame.threadId);
+      break;
+    case 'chat.stop.result':
+      // The composer's answer to its own press. `idle` is the one that ends the spinner: nothing is
+      // running, so no run end will ever come, and a mark armed against a page that still showed a
+      // run would spin for good (owner, 2026-11-26).
+      chatStore.resolveStop(frame.threadId, frame.outcome);
       break;
     case 'subagents.list.result':
       subAgentStore.receive(frame);
