@@ -30,6 +30,12 @@ export interface ThreadListProps {
   olderEnd: ReactElement;
   newestEnd: ReactElement | null;
   page: HistoryPage;
+  /**
+   * Whether the end may chase a row change. False while the reader has a fold open: the group they
+   * opened holds their place, and re-seating them at the bottom would flow it up out from under
+   * their click -- the very thing the fold hold exists to prevent.
+   */
+  chase?: boolean;
   onLoadOlder: () => void;
   onAtNewest: (atNewest: boolean) => void;
 }

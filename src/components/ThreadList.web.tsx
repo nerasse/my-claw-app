@@ -25,7 +25,7 @@ function atEnd(element: HTMLElement): boolean {
 }
 
 export function ThreadList({
-  ref, rows, rowKey, renderRow, contentStyle, olderEnd, newestEnd, opening, page, onLoadOlder, onAtNewest,
+  ref, rows, rowKey, renderRow, contentStyle, olderEnd, newestEnd, opening, page, chase = true, onLoadOlder, onAtNewest,
 }: ThreadListProps): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
   const lastTop = useRef(0);
@@ -162,14 +162,14 @@ export function ThreadList({
   // the fold, until they clicked the arrow (measured, 2026-11-28). Anything that changes the rows
   // while the reader is at the newest re-seats them at the end.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !chase) return;
     const frame = requestAnimationFrame(() => {
       const element = scroller.current;
       if (!element || !atNewest.current || !anchored) return;
       if (!atEnd(element)) virtualizer.scrollToEnd({ behavior: 'auto' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [anchored, cells, ready, virtualizer]);
+  }, [anchored, cells, chase, ready, virtualizer]);
 
   useEffect(() => {
     const element = scroller.current;

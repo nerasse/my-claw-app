@@ -9,7 +9,7 @@ import type { ThreadListProps } from './threadListTypes';
 const FOLLOW_THRESHOLD = 2_147_483_647;
 
 export function ThreadList({
-  ref, rows, rowKey, renderRow, contentStyle, olderEnd, newestEnd, page, onLoadOlder, onAtNewest,
+  ref, rows, rowKey, renderRow, contentStyle, olderEnd, newestEnd, page, chase = true, onLoadOlder, onAtNewest,
 }: ThreadListProps): React.JSX.Element {
   const list = useRef<FlatList<ChatRow>>(null);
   const offset = useRef(0);
@@ -20,7 +20,7 @@ export function ThreadList({
   // beat around the toggle, the list anchors the row the reader is looking at instead.
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [held, setHeld] = useState(false);
-  const trackEnd = following && !held;
+  const trackEnd = following && !held && chase;
   const [measure, setMeasure] = useState<{ viewport: number; content: number }>();
   const data = useMemo(() => [...rows].reverse(), [rows]);
   // The list hands its own (reversed) index; the row's reading-order index is the other end.

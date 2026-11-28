@@ -1769,6 +1769,7 @@ export function ChatScreen({
                 newestEnd={newestEnd}
                 opening={historyOpening}
                 page={historyPage}
+                chase={expandedFolds.size === 0}
                 onLoadOlder={loadOlder}
                 onAtNewest={onAtNewest}
               />
