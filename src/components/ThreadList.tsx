@@ -70,6 +70,13 @@ export function ThreadList({
     onMomentumScrollEnd: endGesture,
     onMeasure: setMeasure,
   });
+  // The follow ends the moment the finger lands, not when the gesture ends. `following` only
+  // flipped at drag end, so with autoscroll armed every content change mid-gesture (a run
+  // streaming) yanked the list back to offset 0 while the reader was still holding it.
+  const beginGesture = useCallback(() => {
+    setFollowing(false);
+    scrollProps.onScrollBeginDrag();
+  }, [scrollProps]);
 
   useImperativeHandle(ref, () => ({
     getOffset: () => offset.current,
@@ -115,6 +122,7 @@ export function ThreadList({
       <FlatList
         ref={list}
         {...scrollProps}
+        onScrollBeginDrag={beginGesture}
         inverted
         scrollsChildToFocus={false}
         maintainVisibleContentPosition={{
