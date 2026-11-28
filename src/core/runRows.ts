@@ -92,17 +92,25 @@ export function foldKeyOf(row: Extract<ChatRow, { kind: 'group' | 'folded' }>): 
  * had just opened (owner, 2026-11-28: "l'item ouvert se retrouve dupliqué avec sa version
  * refermée").
  */
+const foldKeysOfCache = new WeakMap<object, string[]>();
+
 export function foldKeysOf(row: Extract<ChatRow, { kind: 'group' | 'folded' }>): string[] {
+  const cached = foldKeysOfCache.get(row);
+  if (cached !== undefined) return cached;
+  let keys: string[];
   if (row.kind === 'folded') {
     const ids = row.summaries.map(summary => summary.id);
-    return ids.length > 0 ? ids : [row.run.id];
+    keys = ids.length > 0 ? ids : [row.run.id];
+  } else {
+    const set = new Set<string>([foldKeyOf(row)]);
+    for (const item of row.items) {
+      if (item.kind !== 'run' && item.foldOf !== undefined) set.add(item.foldOf);
+      if (item.kind === 'text' && item.reasoningOf !== undefined) set.add(item.reasoningOf);
+    }
+    keys = [...set];
   }
-  const keys = new Set<string>([foldKeyOf(row)]);
-  for (const item of row.items) {
-    if (item.kind !== 'run' && item.foldOf !== undefined) keys.add(item.foldOf);
-    if (item.kind === 'text' && item.reasoningOf !== undefined) keys.add(item.reasoningOf);
-  }
-  return [...keys];
+  foldKeysOfCache.set(row, keys);
+  return keys;
 }
 
 /**
@@ -920,4 +928,101 @@ function markRunFeet(rows: ChatRow[], ghosts: readonly { run: RunInfo; at: numbe
     out = [...out.slice(0, insertion.at), { kind: 'foot', run: insertion.run }, ...out.slice(insertion.at)];
   }
   return out;
+}
+/** Two runs the same when everything a row draws from them is the same. */
+function sameRun(a: RunInfo | undefined, b: RunInfo | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return a.id === b.id && a.status === b.status && a.startTs === b.startTs && a.endTs === b.endTs;
+}
+
+function sameItems(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Whether a row draws exactly what another one does -- identity of every input it reads. */
+function sameRow(before: ChatRow, row: ChatRow): boolean {
+  if (before === row) return true;
+  if (before.kind !== row.kind) return false;
+  switch (before.kind) {
+    case 'rule':
+      return true;
+    case 'day':
+      return before.day === (row as typeof before).day;
+    case 'foot':
+      return sameRun(before.run, (row as typeof before).run);
+    case 'item': {
+      const other = row as typeof before;
+      return before.item === other.item && sameRun(before.foot, other.foot);
+    }
+    case 'group': {
+      const other = row as typeof before;
+      return (
+        before.live === other.live &&
+        before.run.id === other.run.id &&
+        sameRun(before.run, other.run) &&
+        sameRun(before.foot, other.foot) &&
+        sameItems(before.items, other.items)
+      );
+    }
+    case 'folded': {
+      const other = row as typeof before;
+      return (
+        sameRun(before.run, other.run) &&
+        sameRun(before.foot, other.foot) &&
+        before.summaries.length === other.summaries.length &&
+        before.summaries.every((summary, i) => summary === other.summaries[i]) &&
+        sameItems(before.thoughts ?? [], other.thoughts ?? [])
+      );
+    }
+  }
+}
+
+/** The identity a row keeps across rebuilds, as the list keys it. */
+function rowIdentity(row: ChatRow): string {
+  switch (row.kind) {
+    case 'rule':
+      return 'rule';
+    case 'day':
+      return `day:${row.day}`;
+    case 'foot':
+      return `foot:${row.run.id}`;
+    case 'item':
+      return row.item.id;
+    case 'group':
+      return `group:${row.run.id}:${foldKeyOf(row)}`;
+    case 'folded':
+      return `folded:${row.run.id}:${foldKeyOf(row)}`;
+  }
+}
+
+/**
+ * The rows of the last build, wherever nothing they draw has changed.
+ *
+ * Every stream delta rebuilds the whole thread -- a run appends an item, a bubble grows by a
+ * token -- and a row that is a fresh object is a row React walks again: the whole visible list
+ * was reconciled sixty times a second, which is what dragged a streaming thread to 25 fps with
+ * freezes past 200 ms (measured, 2026-11-28). A row whose every input is the same item, the same
+ * run, the same foot is the same row; handing back the one already drawn lets the memoised cell
+ * and everything under it bail out, and only the row that actually changed is rendered.
+ *
+ * The array itself is handed back too when every row of it is: a store change that touched
+ * nothing the thread draws (a sibling thread's status, a receipt) then costs a comparison.
+ */
+export function reuseRows(previous: readonly ChatRow[], next: ChatRow[]): ChatRow[] {
+  if (previous.length === 0) return next;
+  const byKey = new Map<string, ChatRow>();
+  for (const row of previous) byKey.set(rowIdentity(row), row);
+  let changed = previous.length !== next.length;
+  const out = next.map((row, index) => {
+    const before = byKey.get(rowIdentity(row));
+    const kept = before !== undefined && sameRow(before, row) ? before : row;
+    if (kept === row) changed = true;
+    if (previous[index] !== kept) changed = true;
+    return kept;
+  });
+  return changed ? out : (previous as ChatRow[]);
 }

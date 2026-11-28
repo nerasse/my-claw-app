@@ -156,6 +156,21 @@ export function ThreadList({
     askOlder();
   }, [askOlder]);
 
+  // The bottom is a place, not a snapshot: rows shrink when a run settles (a spinner leaves a
+  // header, a live duration becomes a fixed one), and the follow does not answer a thread getting
+  // shorter -- the reader who was at the bottom ended 39 px above it, with the newest line under
+  // the fold, until they clicked the arrow (measured, 2026-11-28). Anything that changes the rows
+  // while the reader is at the newest re-seats them at the end.
+  useEffect(() => {
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => {
+      const element = scroller.current;
+      if (!element || !atNewest.current || !anchored) return;
+      if (!atEnd(element)) virtualizer.scrollToEnd({ behavior: 'auto' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [anchored, cells, ready, virtualizer]);
+
   useEffect(() => {
     const element = scroller.current;
     if (!element || element.clientHeight === 0) return;
@@ -210,8 +225,8 @@ export function ThreadList({
               const entry = cells[item.index];
               return (
                 <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} style={cell}>
-                  {entry?.day ? renderRow(entry.day) : null}
-                  {entry ? renderRow(entry.row) : newestEnd}
+                  {entry?.day ? renderRow(entry.day, entry.index) : null}
+                  {entry ? renderRow(entry.row, entry.index) : newestEnd}
                 </div>
               );
             })}

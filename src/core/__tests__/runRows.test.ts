@@ -1,4 +1,4 @@
-import { buildRows, foldKeyOf, isAgentMessage, isHoisted, isOwnerMessage, pinnedSends, runBlocks, uniqueRowKeys, withDaySeparators, type ChatRow } from '../runRows';
+import { buildRows, foldKeyOf, isAgentMessage, isHoisted, isOwnerMessage, pinnedSends, reuseRows, runBlocks, uniqueRowKeys, withDaySeparators, type ChatRow } from '../runRows';
 import type { ChatItem } from '../chat';
 
 /** A finished run's items, status, timeline. */
@@ -894,5 +894,62 @@ describe('a run split across rows', () => {
     ]);
     const afterGroup = after.find(row => row.kind === 'group');
     expect(afterGroup?.kind === 'group' ? foldKeyOf(afterGroup) : '').toBe('m1');
+  });
+});
+
+/**
+ * Rows keep their identity across a rebuild (2026-11-28).
+ *
+ * Every stream delta rebuilds the thread, and a row that is a fresh object is a row React walks
+ * again: the whole visible list used to be reconciled sixty times a second for one bubble that
+ * grew. `reuseRows` hands the same object back wherever nothing a row draws has changed, which
+ * is what lets the memoised cell bail out in one shallow compare.
+ */
+describe('reuseRows', () => {
+  // The identity of an item is the store's: a delta replaces the one item it touched and leaves
+  // every other object alone. The fixtures below rebuild nothing for that reason.
+  const user = userText('u');
+  const card = tool('t1', 'r1');
+  const answer = agentText('a', 'answer', 'r1');
+
+  test('an unchanged thread keeps every row, and the array itself', () => {
+    const items = [user, card, answer];
+    const first = reuseRows([], buildRows(items));
+    const again = reuseRows(first, buildRows(items));
+    expect(again).toBe(first);
+  });
+
+  test('a token appended to a bubble re-renders that bubble and nothing before it', () => {
+    const before = reuseRows([], buildRows([user, card, answer]));
+    const grown = { ...(answer as Extract<ChatItem, { kind: 'text' }>), text: 'answer more', streaming: true };
+    const after = reuseRows(before, buildRows([user, card, grown]));
+
+    expect(after).not.toBe(before);
+    expect(after[0]).toBe(before[0]);
+    // The answer is the run's last row: the group before it and the message itself are the rows
+    // that changed, and the owner's own turn above is handed back untouched.
+    expect(after[after.length - 1]).not.toBe(before[before.length - 1]);
+  });
+
+  test('a statement that settled is a new row, never a stale one', () => {
+    const running = { id: 'r2', status: 'running' as const, startTs: 100 };
+    const settled = { id: 'r2', status: 'done' as const, startTs: 100, endTs: 120 };
+    const live = { ...(tool('t2', 'r2') as Extract<ChatItem, { kind: 'tool' }>), run: running, running: true };
+    const done = { ...(tool('t2', 'r2') as Extract<ChatItem, { kind: 'tool' }>), run: settled, running: false };
+    const first = reuseRows([], buildRows([user, live]));
+    const after = reuseRows(first, buildRows([user, done]));
+
+    expect(after[0]).toBe(first[0]);
+    expect(after[1]).not.toBe(first[1]);
+  });
+
+  test('a fold whose work arrived is a new row under the same identity', () => {
+    const first = reuseRows([], buildRows([user, folded('a', 'r1')]));
+    const after = reuseRows(
+      first,
+      buildRows([user, { ...tool('t1', 'r1'), foldOf: 'run-a' } as ChatItem]),
+    );
+    expect(after[0]).toBe(first[0]);
+    expect(after[1]).not.toBe(first[1]);
   });
 });

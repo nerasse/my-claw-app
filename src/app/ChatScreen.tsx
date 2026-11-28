@@ -17,8 +17,8 @@ import { QuestionCard } from '../components/QuestionCard';
 import { Composer } from '../components/Composer';
 import { ActionSheet } from '../components/ActionSheet';
 import type { MediaItem } from '../components/MediaCarousel';
-import { chatStore, isSubAgentTool, useActiveRun, useChatItems, useCompacting, useHistoryPage, useStopping, type ChatItem, type RunInfo, type RunSummaryItem, type TextItem } from '../core/chat';
-import { buildRows, compactionRuleBefore, continueTarget, foldKeyOf, foldKeysOf, pinnedSends, runBlocks, uniqueRowKeys, withDaySeparators, type ChatRow } from '../core/runRows';
+import { chatStore, isSubAgentTool, useActiveRun, useChatItems, useCompacting, useHistoryPage, useStopping, type ChatItem, type CompactionRun, type RunInfo, type RunSummaryItem, type TextItem } from '../core/chat';
+import { buildRows, compactionRuleBefore, continueTarget, foldKeyOf, foldKeysOf, pinnedSends, reuseRows, runBlocks, uniqueRowKeys, withDaySeparators, type ChatRow } from '../core/runRows';
 import { isSubAgentReturn, isCronDelivery } from '../core/subagentReturn';
 import { newerLine, olderLine, recallLines, recallsDraft } from '../core/recall';
 import { historyPillVisible } from '../core/historyPill';
@@ -92,6 +92,94 @@ const keyOfRow = (row: ChatRow): string => {
   // what lets the open state ride along -- docs/run-hydration.md.
   return `fold:${foldKeyOf(row)}`;
 };
+
+/**
+ * One row of the thread, behind a memo.
+ *
+ * A streaming turn rewrites its bubble every frame, and the whole visible list used to be walked
+ * again with it -- every bubble, every fold, sixty times a second, for one row that changed
+ * (measured at 25 fps with freezes past 200 ms, 2026-11-28). The rows are identity-stable now
+ * (`reuseRows`), so a row whose inputs did not change bails out here in one shallow compare, and
+ * the frame costs what the delta actually touched.
+ *
+ * The props are deliberately primitives and stable references only: the fold's open bit and the
+ * item's two grouping bits are decided by the screen, because deriving them needs the walk this
+ * component sits on top of.
+ */
+const RowView = React.memo(function RowViewView({
+  row,
+  index,
+  open,
+  live,
+  groupedBefore,
+  groupedAfter,
+  rule,
+  stopping,
+  onToggle,
+  onOpen,
+  renderItem,
+  renderGroupChild,
+}: {
+  row: ChatRow;
+  index: number;
+  open: boolean;
+  live: boolean;
+  groupedBefore: boolean;
+  groupedAfter: boolean;
+  rule?: CompactionRun;
+  stopping: boolean;
+  onToggle: (index: number) => void;
+  onOpen: (summaries: RunSummaryItem[]) => void;
+  renderItem: (item: ChatItem, grouped: boolean, notLast: boolean, foot?: RunInfo, dense?: boolean) => React.ReactNode;
+  renderGroupChild: (item: ChatItem, index: number, children: ChatItem[], dense: boolean) => React.ReactNode;
+}): React.JSX.Element | null {
+  // The live compaction rule, a row of its own: drawing it inside a cell put it on the wrong
+  // side of the bubble it belongs to, because an inverted cell lays its children out in
+  // `column-reverse` under a scaleY flip (docs/compaction-indicator.md).
+  if (row.kind === 'rule') {
+    return rule === undefined ? null : (
+      <CompactionRunning since={rule.since} text={rule.text} reasoning={rule.reasoning} stopping={stopping} />
+    );
+  }
+  // The day a run of rows belongs to. A row of the list, never a decoration on a cell: the
+  // inverted list lays a cell's children out the other way round.
+  if (row.kind === 'day') return <DaySeparator day={row.day} />;
+  // The empreinte alone: a run whose tail is not a message and not a fold still signs its
+  // work -- it is the run's only trace (docs/run-grouping.md).
+  if (row.kind === 'foot') return <RunFoot run={row.run} />;
+  if (row.kind === 'item') return <>{renderItem(row.item, groupedBefore, groupedAfter, row.foot)}</>;
+  // The work never travelled: the header draws from counts, and opening it fetches the items
+  // that take its place -- docs/run-hydration.md.
+  if (row.kind === 'folded') {
+    return (
+      <FoldedRunGroup
+        run={row.run}
+        summaries={row.summaries}
+        open={open}
+        thoughts={row.thoughts}
+        foot={row.foot}
+        onToggle={() => onToggle(index)}
+        onOpen={onOpen}
+        renderItem={renderGroupChild}
+      />
+    );
+  }
+  // The children group among themselves: the first of a block is not grouped against the row
+  // before it, and the time shows on the last one, exactly like free bubbles do.
+  return (
+    <RunGroup
+      items={row.items}
+      // One segment is live -- the one being written -- and it spins only while the store
+      // agrees a run is actually in flight: an item whose status lags a closed cycle must not
+      // leave a spinner running for good.
+      live={live}
+      open={open}
+      foot={row.foot}
+      onToggle={() => onToggle(index)}
+      renderItem={renderGroupChild}
+    />
+  );
+});
 
 export function ChatScreen({
   threadId,
@@ -1026,10 +1114,18 @@ export function ChatScreen({
   // while the run keeps writing -- `pinnedSends`.
   // The day dividers come last, on the order the reader actually gets: a pinned send moved to the
   // bottom must take its day with it.
-  const rows = useMemo(
-    () => withDaySeparators(pinnedSends(buildRows(items, ruleBefore))),
-    [items, ruleBefore],
-  );
+  /**
+   * The rows, built fresh from the items and then reconciled with the last build: a row whose
+   * inputs did not change is handed back as the same object, so the memoised cell under it bails
+   * out instead of walking the whole visible list again (see `reuseRows`).
+   */
+  const previousRows = useRef<readonly ChatRow[]>([]);
+  const rows = useMemo(() => {
+    const built = withDaySeparators(pinnedSends(buildRows(items, ruleBefore)));
+    const reused = reuseRows(previousRows.current, built);
+    previousRows.current = reused;
+    return reused;
+  }, [items, ruleBefore]);
   /**
    * Which folds the reader has opened, by fold key.
    *
@@ -1066,9 +1162,6 @@ export function ChatScreen({
   // The React key of a row, unique even when one range renders as two groups (a hoisted row cuts
   // it): the fold key stays the identity, a positional suffix disambiguates the second half.
   const rowKeys = useMemo(() => uniqueRowKeys(rows), [rows]);
-  // Looked up rather than searched for: the list renders a window of rows on every store change,
-  // and an `indexOf` per row made that walk the whole thread each time.
-  const rowIndex = useMemo(() => new Map(rows.map((row, index) => [row, index])), [rows]);
   const isBlockOpen = useCallback(
     (row: ChatRow, index: number): boolean => {
       const fold = row as Extract<ChatRow, { kind: 'group' | 'folded' }>;
@@ -1376,81 +1469,39 @@ export function ChatScreen({
     [renderItemContent],
   );
 
-  const renderRowContent = useCallback(
-    (row: ChatRow, index: number) => {
-      // The live compaction rule, a row of its own: drawing it inside a cell put it on the wrong
-      // side of the bubble it belongs to, because an inverted cell lays its children out in
-      // `column-reverse` under a scaleY flip (docs/compaction-indicator.md).
-      if (row.kind === 'rule') {
-        return compacting === undefined ? null : <CompactionRunning since={compacting.since} text={compacting.text} reasoning={compacting.reasoning} stopping={stopping} />;
-      }
-      // The day a run of rows belongs to. A row of the list, never a decoration on a cell: the
-      // inverted list lays a cell's children out the other way round.
-      if (row.kind === 'day') {
-        return <DaySeparator day={row.day} />;
-      }
-      // The empreinte alone: a run whose tail is not a message and not a fold still signs its
-      // work -- it is the run's only trace (docs/run-grouping.md).
-      if (row.kind === 'foot') {
-        return <RunFoot run={row.run} />;
-      }
-      if (row.kind === 'item') {
-        // Grouping is a property of reading order, so it is still computed oldest-first and the
-        // item index is looked up rather than derived from the row position.
-        const chronological = itemIndexById.get(row.item.id) ?? 0;
-        return renderItemContent(row.item, grouped[chronological] ?? false, !(grouped[chronological + 1] ?? false), row.foot);
-      }
-      // The work never travelled: the header draws from counts, and opening it fetches the items
-      // that take its place -- docs/run-hydration.md.
-      if (row.kind === 'folded') {
-        return (
-          <FoldedRunGroup
-            run={row.run}
-            summaries={row.summaries}
-            open={isBlockOpen(row, index)}
-            thoughts={row.thoughts}
-            foot={row.foot}
-            onToggle={() => toggleFold(index)}
-            onOpen={openRun}
-            renderItem={renderGroupChild}
-          />
-        );
-      }
-      // The children group among themselves: the first of a block is not grouped against the row
-      // before it, and the time shows on the last one, exactly like free bubbles do.
-      return (
-        <RunGroup
-          items={row.items}
-          // One segment is live -- the one being written -- and it spins only while the store
-          // agrees a run is actually in flight: an item whose status lags a closed cycle must not
-          // leave a spinner running for good.
-          live={row.live === true && activeRun}
-          open={isBlockOpen(row, index)}
-          foot={row.foot}
-          onToggle={() => toggleFold(index)}
-          renderItem={renderGroupChild}
-        />
-      );
-    },
-    [grouped, itemIndexById, renderItemContent, renderGroupChild, isBlockOpen, toggleFold, openRun, compacting, stopping, activeRun],
-  );
-
   /**
    * Every row is drawn inside its own boundary. The screen has one too, and it is the wrong
    * granularity: a single bubble that throws took the whole conversation down with it, and since
    * the item is in the store, reopening the thread hit the same one again.
+   *
+   * `RowView` is memoised and the rows keep their identity, so a stream delta renders the row it
+   * touched and nothing else: the index, the fold's open bit and the item's grouping bits are
+   * decided here, where the walk lives, and only change when they mean something.
    */
   const renderRow = useCallback(
-    (row: ChatRow) => {
-      const index = rowIndex.get(row) ?? -1;
+    (row: ChatRow, index: number) => {
       const key = rowKeys.get(row) ?? keyOfRow(row);
+      const chronological = row.kind === 'item' ? (itemIndexById.get(row.item.id) ?? 0) : 0;
       return (
         <RowBoundary itemId={key}>
-          {renderRowContent(row, index)}
+          <RowView
+            row={row}
+            index={index}
+            open={row.kind === 'group' || row.kind === 'folded' ? isBlockOpen(row, index) : false}
+            live={row.kind === 'group' && row.live === true && activeRun}
+            groupedBefore={row.kind === 'item' && (grouped[chronological] ?? false)}
+            groupedAfter={row.kind === 'item' && !(grouped[chronological + 1] ?? false)}
+            {...(compacting !== undefined ? { rule: compacting } : {})}
+            stopping={stopping}
+            onToggle={toggleFold}
+            onOpen={openRun}
+            renderItem={renderItemContent}
+            renderGroupChild={renderGroupChild}
+          />
         </RowBoundary>
       );
     },
-    [renderRowContent, rowIndex, rowKeys],
+    [activeRun, compacting, grouped, isBlockOpen, itemIndexById, openRun, renderGroupChild, renderItemContent, rowKeys, stopping, toggleFold],
   );
 
   const contentStyle = useMemo(() => [

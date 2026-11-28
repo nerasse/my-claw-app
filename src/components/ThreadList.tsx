@@ -23,7 +23,12 @@ export function ThreadList({
   const trackEnd = following && !held;
   const [measure, setMeasure] = useState<{ viewport: number; content: number }>();
   const data = useMemo(() => [...rows].reverse(), [rows]);
-  const renderItem = useCallback(({ item }: { item: ChatRow }) => renderRow(item), [renderRow]);
+  // The list hands its own (reversed) index; the row's reading-order index is the other end.
+  const count = data.length;
+  const renderItem = useCallback(
+    ({ item, index }: { item: ChatRow; index: number }) => renderRow(item, count - 1 - index),
+    [count, renderRow],
+  );
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = event.nativeEvent.contentOffset.y;
     onAtNewest(offset.current <= NEAR_NEWEST_PX);

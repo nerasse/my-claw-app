@@ -24,7 +24,7 @@ export interface ThreadListProps {
   ref?: Ref<ThreadListHandle>;
   rows: ChatRow[];
   rowKey: (row: ChatRow) => string;
-  renderRow: (row: ChatRow) => ReactElement;
+  renderRow: (row: ChatRow, index: number) => ReactElement;
   contentStyle: StyleProp<ViewStyle>;
   opening: ReactElement;
   olderEnd: ReactElement;
