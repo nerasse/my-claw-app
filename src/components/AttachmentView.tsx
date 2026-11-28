@@ -40,7 +40,10 @@ export function AttachmentView({
   const uri = att.uri ?? remote;
   // Only pictures have a shape worth measuring; asking for a voice note's header would be a
   // request for nothing.
-  const ratio = useMediaRatio(att.type === 'image' || att.type === 'video' ? uri : undefined);
+  const ratio = useMediaRatio(
+    att.type === 'image' || att.type === 'video' ? uri : undefined,
+    att.width !== undefined && att.height !== undefined && att.height > 0 ? att.width / att.height : undefined,
+  );
   // The server generates a preview frame for videos; without one the stage would stay black
   // until play. The thumbnail request is per-id, cached server-side after the first fetch.
   const thumbUri =

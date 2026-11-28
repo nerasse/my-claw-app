@@ -27,6 +27,9 @@ export interface MediaItem {
   url: string;
   filename: string;
   sizeBytes?: number;
+  /** The server's own width/height, when it probed the file: the box is the picture's shape from
+   *  the first frame, with no reflow when the bytes finally load. */
+  ratio?: number;
   /** A video: what to draw in the thread is its poster, and a badge says so. */
   poster?: string;
   video?: boolean;
@@ -47,9 +50,16 @@ const FALLBACK_RATIO = 16 / 9;
  * of a square that reflows once the image lands. A failure (a 404, an unsupported format) leaves
  * the fallback in place: the load itself reports what matters.
  */
-export function useMediaRatio(uri: string | undefined): number | null {
-  const [ratio, setRatio] = useState<number | null>(null);
+export function useMediaRatio(uri: string | undefined, initial?: number): number | null {
+  const [ratio, setRatio] = useState<number | null>(initial !== undefined && initial > 0 ? initial : null);
   useEffect(() => {
+    // The server probes images and videos on ingest and sends width/height with the meta: when it
+    // knows the shape, no header is read and the stage never reflows (it used to resize twice per
+    // mount, once on width layout and once when Image.getSize resolved).
+    if (initial !== undefined && initial > 0) {
+      setRatio(initial);
+      return;
+    }
     setRatio(null);
     if (!uri || typeof Image.getSize !== 'function') return;
     let cancelled = false;
@@ -65,7 +75,7 @@ export function useMediaRatio(uri: string | undefined): number | null {
     return () => {
       cancelled = true;
     };
-  }, [uri]);
+  }, [uri, initial]);
   return ratio;
 }
 
@@ -87,13 +97,15 @@ export function mediaItemsOf(
     const remote = mediaUrl(mediaBase, deviceInfo, att.id);
     const url = att.uri ?? remote;
     if (!url || att.deleted) continue;
+    const ratio = att.width !== undefined && att.height !== undefined && att.height > 0 ? att.width / att.height : undefined;
     if (att.type === 'image') {
-      items.push({ url, filename: att.filename ?? 'image', sizeBytes: att.sizeBytes });
+      items.push({ url, filename: att.filename ?? 'image', sizeBytes: att.sizeBytes, ratio });
     } else if (att.type === 'video') {
       items.push({
         url,
         filename: att.filename ?? 'video',
         sizeBytes: att.sizeBytes,
+        ratio,
         // The server generates a preview frame per id, cached after the first fetch.
         poster: remote ? mediaUrl(mediaBase, deviceInfo, att.id, { thumb: '1' }) : undefined,
         video: true,
@@ -120,7 +132,7 @@ export function MediaCarousel({
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
   const current = items[Math.min(index, items.length - 1)];
-  const ratio = useMediaRatio(current?.poster ?? current?.url);
+  const ratio = useMediaRatio(current?.poster ?? current?.url, current?.ratio);
   const height = mediaHeight(width, ratio, CAROUSEL_MAX_HEIGHT);
   if (!current) return null;
 
