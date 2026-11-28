@@ -1213,7 +1213,7 @@ class ChatStoreImpl {
   }
 
   /** Marks every item of a run with its terminal state. */
-  private sealRun(threadId: string, runId: string, status: RunStatus, endTs: number): void {
+  private sealRun(threadId: string, runId: string, status: RunStatus, endTs: number, startTs?: number): void {
     // A run reaching a terminal state is the only thing that says a card in flight will never
     // settle, and every door that closes a run comes through here: the end frame, a page the
     // server serves with no active run, and the session list no longer holding the thread.
@@ -1233,7 +1233,7 @@ class ChatStoreImpl {
         const stillStreaming = status !== 'running' && item.kind === 'text' && item.streaming;
         if (item.run.status === status && !stillStreaming) return item;
         changed = true;
-        const run = { ...item.run, status, endTs };
+        const run = { ...item.run, status, endTs, ...(startTs !== undefined ? { startTs } : {}) };
         if (!stillStreaming || item.kind !== 'text') return { ...item, run };
         closed.push(item.id);
         const frozen =
@@ -1284,6 +1284,11 @@ class ChatStoreImpl {
         } else {
           this.openRuns.set(threadId, { info: real, synthetic: false });
         }
+        // Live frames mint the run's startTs from the device clock at frame arrival; the log's
+        // run_start is written later, so the same run showed a longer span live than after a
+        // reload (2.1 s vs 643 ms, measured 2026-11-28). Once the server's meta is here, its
+        // clock wins on the items too.
+        this.adoptRunTimes(threadId, real);
       } else if (!open) {
         // activeRun said yes but nothing carries the run yet: the frame-to-entry gap. Open a
         // synthetic run so frames keep attaching, exactly like chat.run.start does.
@@ -1311,7 +1316,7 @@ class ChatStoreImpl {
       // needed never showed (2026-10-04). `lastRun` says `interrupted`.
       if (lastRun && lastRun.status !== 'running') {
         const verdict = runInfoOf(lastRun);
-        this.sealRun(threadId, verdict.id, verdict.status, verdict.endTs ?? Date.now());
+        this.sealRun(threadId, verdict.id, verdict.status, verdict.endTs ?? Date.now(), verdict.startTs);
         this.signTrigger(threadId, verdict);
       }
       // A trailing run still marked running is dead (its end frame or marker was lost): settle it
@@ -1335,6 +1340,26 @@ class ChatStoreImpl {
       const trailing = [...settled].reverse().find(item => item.run)?.run;
       if (trailing) this.interruptInFlightTools(threadId, trailing.id, trailing.endTs ?? Date.now());
     }
+  }
+
+  /** Adopts the server's own clock for a run's items, without touching their id. */
+  private adoptRunTimes(threadId: string, real: RunInfo): void {
+    const items = this.threads.get(threadId);
+    if (!items) return;
+    let changed = false;
+    this.threads.set(
+      threadId,
+      items.map(item => {
+        if (item.run?.id !== real.id) return item;
+        if (item.run.startTs === real.startTs && item.run.endTs === real.endTs) return item;
+        changed = true;
+        return {
+          ...item,
+          run: { ...item.run, startTs: real.startTs, ...(real.endTs !== undefined ? { endTs: real.endTs } : {}) },
+        };
+      }),
+    );
+    if (changed) this.emitSoon();
   }
 
   /** Re-keys the items of one run under the server's id. */
