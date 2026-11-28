@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FlatList, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { ChatRow } from '../core/runRows';
 import { NEAR_NEWEST_PX } from '../core/threadScroll';
 import { useScrollIndicator } from './ScrollIndicator';
@@ -15,19 +15,46 @@ export function ThreadList({
   const offset = useRef(0);
   const lastViewport = useRef<number | undefined>(undefined);
   const [following, setFollowing] = useState(true);
-  // The fold hold, see `holdAnchor`: `autoscrollToTopThreshold` is the native form of the end's
-  // pin, and it answered an open by flowing the group up out from under the click. Off for a
-  // beat around the toggle, the list anchors the row the reader is looking at instead.
+  // The fold hold, see `holdAnchor`. Two things answer an open on an inverted list, and both had
+  // to be dealt with (measured on the emulator, 2026-11-28: the header escaped upward by exactly
+  // the group's growth while the region below the fold stayed put):
+  //
+  // - `autoscrollToTopThreshold` pinned the end outright; suspended for the beat of the toggle.
+  // - `maintainVisibleContentPosition` anchors the *offset-0 side* of a cell -- the edge facing
+  //   the newer content. A fold grows away from that edge (up the screen), so anchoring alone
+  //   reads the growth as the header escaping upward. The hold also compensates the scroll by
+  //   the measured growth: the group opens downward under the reader's finger, the content below
+  //   gives way, and closing retracts it back with the bottom returning to them.
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [held, setHeld] = useState(false);
   const trackEnd = following && !held && chase;
+  /** Each row's last measured height, by data index -- the "before" of the hold's comparison. */
+  const rowHeights = useRef(new Map<number, number>());
+  /** The fold being held open or closed: its data index and the height it had when it was clicked. */
+  const heldFold = useRef<{ index: number; height: number } | null>(null);
   const [measure, setMeasure] = useState<{ viewport: number; content: number }>();
   const data = useMemo(() => [...rows].reverse(), [rows]);
   // The list hands its own (reversed) index; the row's reading-order index is the other end.
   const count = data.length;
+  const onRowLayout = useCallback((index: number) => (event: LayoutChangeEvent) => {
+    const height = event.nativeEvent.layout.height;
+    rowHeights.current.set(index, height);
+    // The held fold just changed size: keep its far edge -- the header the reader clicked --
+    // where it is on screen by moving the scroll with the growth. The content below gives way
+    // (the end drifts, which is the point: the space has to come from somewhere) and everything
+    // above holds still. On a close the delta is negative and the same line pulls the end back.
+    const heldRow = heldFold.current;
+    if (heldRow !== null && heldRow.index === index) {
+      const delta = height - heldRow.height;
+      heldFold.current = null;
+      if (delta !== 0) list.current?.scrollToOffset({ offset: offset.current + delta, animated: false });
+    }
+  }, []);
   const renderItem = useCallback(
-    ({ item, index }: { item: ChatRow; index: number }) => renderRow(item, count - 1 - index),
-    [count, renderRow],
+    ({ item, index }: { item: ChatRow; index: number }) => (
+      <View onLayout={onRowLayout(index)}>{renderRow(item, count - 1 - index)}</View>
+    ),
+    [count, onRowLayout, renderRow],
   );
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = event.nativeEvent.contentOffset.y;
@@ -52,12 +79,22 @@ export function ThreadList({
       onAtNewest(true);
       list.current?.scrollToOffset({ offset: 0, animated: false });
     },
-    holdAnchor: () => {
+    holdAnchor: index => {
+      // The reading-order index the screen hands over becomes the data index of the fold's cell.
+      const dataIndex = Math.max(0, (rowsRef.current?.length ?? 0) - 1 - (index ?? 0));
+      heldFold.current = { index: dataIndex, height: rowHeights.current.get(dataIndex) ?? 0 };
       setHeld(true);
       if (holdTimer.current !== null) clearTimeout(holdTimer.current);
-      holdTimer.current = setTimeout(() => setHeld(false), 350);
+      holdTimer.current = setTimeout(() => {
+        setHeld(false);
+        heldFold.current = null;
+      }, 350);
     },
   }), [onAtNewest]);
+  // The handle reads the rows' length at call time, and the rows change with every store
+  // update: a ref is the one way to keep the conversion honest without re-minting the handle.
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
 
   const viewport = measure?.viewport;
   useLayoutEffect(() => {

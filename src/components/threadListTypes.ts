@@ -17,7 +17,12 @@ export interface ThreadListHandle {
    * reader sits, follow and all. The hold is short: a beat covers the mount and the measure, and
    * the next scroll or jump re-anchors the end as if nothing happened.
    */
-  holdAnchor(): void;
+  /**
+   * @param index The reading-order index of the row being toggled. The web list ignores it (its
+   * hold flips the anchor mode); the native list needs it: the cell that grows is the one whose
+   * height the hold compensates.
+   */
+  holdAnchor(index?: number): void;
 }
 
 export interface ThreadListProps {

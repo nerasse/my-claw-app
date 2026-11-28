@@ -1184,7 +1184,7 @@ export function ChatScreen({
       const keys = block ? block.keys : foldKeysOf(row);
       // The reader's finger stays where it is: the fold opens under it and closes back onto it,
       // rather than flowing up out from under the click (owner, 2026-11-28).
-      listRef.current?.holdAnchor();
+      listRef.current?.holdAnchor(index);
       setExpandedFolds(current => {
         const next = new Set(current);
         // One click, one decision: opening any row of the block opens every row of it, and
