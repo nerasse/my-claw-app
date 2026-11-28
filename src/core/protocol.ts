@@ -722,7 +722,7 @@ export interface SessionSummary {
  * The percentages are **used**, and a balance is money or a count of credits; the two never mix.
  * See docs/quota.md in the server repo.
  */
-export type QuotaSource = 'claude' | 'codex' | 'opencode-go' | 'openrouter' | 'synthetic';
+export type QuotaSource = 'claude' | 'codex' | 'opencode-go' | 'openrouter' | 'synthetic' | 'mistral';
 
 export interface QuotaWindow {
   id: string;
@@ -1252,7 +1252,7 @@ export interface ModelOption {
    * The message field this model reads its own prior reasoning back from, resolved the same way.
    * Absent means nothing is replayed for it (docs/reasoning-replay.md).
    */
-  reasoningField?: 'reasoning_content' | 'reasoning_details';
+  reasoningField?: 'reasoning_content' | 'reasoning_details' | 'mistral_content';
   /**
    * Milliseconds this model declares it may go without a byte back, absent when it declares
    * nothing and the server's transport default applies. `0` is a declaration too: no timer, the
@@ -2880,6 +2880,7 @@ export interface ProviderInfo {
   group?: string;
   baseUrl?: string;
   promptCache?: boolean;
+  vibeTool?: boolean;
   reasoningReplay?: boolean;
   pricingProvider?: string;
   fallbackModel?: string;
@@ -2979,13 +2980,14 @@ export interface ProvidersEnvResultFrame {
 export interface ProviderPatch {
   type: 'providers.upsert';
   key: string;
-  providerType?: 'openai' | 'codex' | 'anthropic';
+  providerType?: 'openai' | 'codex' | 'anthropic' | 'mistral-vibe';
   baseUrl?: string;
   apiKeyEnv?: string;
   group?: string;
   discover?: boolean;
   promptCache?: boolean;
   reasoningReplay?: boolean;
+  vibeTool?: boolean;
   pricingProvider?: string;
   fallbackModel?: string;
   /** true switches the provider off, false (or absent) leaves it on. Server 0.7.118+. */
@@ -3857,7 +3859,7 @@ export interface ModelDeclaration {
   thinkingAdaptive?: boolean;
   thinkingEnabled?: boolean;
   /** The field this model reads its own prior reasoning back from (docs/reasoning-replay.md). */
-  reasoningField?: 'reasoning_content' | 'reasoning_details';
+  reasoningField?: 'reasoning_content' | 'reasoning_details' | 'mistral_content';
   /** How long a request may go silent, in milliseconds. `0` disarms the server's timer. */
   timeoutMs?: number;
 }

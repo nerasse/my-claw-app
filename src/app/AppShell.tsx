@@ -601,8 +601,8 @@ export function AppShell(): React.JSX.Element {
   // The provider just added, drawn on its page until the server's snapshot carries it: the page
   // opens at once on "asking for its models" rather than flashing the list in between.
   const [addedProvider, setAddedProvider] = useState<ProviderInfo | null>(null);
-  // The provider page is reached from the list, or from a plan's page: Back returns there.
-  const [providerFrom, setProviderFrom] = useState<'models' | 'account'>('models');
+  // The sign-in page is reached from its provider page now, the one door every provider shares.
+  const [accountFrom, setAccountFrom] = useState<'models' | 'provider'>('models');
   const accountsFrame = useAccounts().frame;
   // An account this window added: open its page and start the sign-in, the next thing to do.
   useEffect(() => {
@@ -611,6 +611,7 @@ export function AppShell(): React.JSX.Element {
     if (!added || !kind) return;
     pendingAccount.current = null;
     setSelectedAccount({ provider: added, kind });
+    setAccountFrom('models');
     setSettingsPage('account');
     connection.send(encodeAccounts({ type: 'accounts.login', provider: added })).catch(() => {});
   }, [accountsFrame]);
@@ -1929,7 +1930,7 @@ export function AppShell(): React.JSX.Element {
         modelPickerFrom,
         setupFrom,
         devicesFrom,
-        providerFrom,
+        accountFrom,
         setLayerTarget,
         archivesOpen,
         setArchivesOpen,
@@ -1975,7 +1976,7 @@ export function AppShell(): React.JSX.Element {
       modelPickerFrom,
       setupFrom,
       devicesFrom,
-      providerFrom,
+      accountFrom,
       workspacePicker,
       jobSessions,
       jobsEditor,
@@ -4071,13 +4072,8 @@ export function AppShell(): React.JSX.Element {
       onOpenContextCap={() => openDefaultCapEditor()}
       onOpenTags={() => setSettingsPage('tags')}
       onNewProvider={() => setSettingsPage('provider-add')}
-      onOpenAccount={(provider, kind) => {
-        setSelectedAccount({ provider, kind });
-        setSettingsPage('account');
-      }}
       onOpenProvider={key => {
         setSelectedProvider(key);
-        setProviderFrom('models');
         setSettingsPage('provider');
       }}
     />
@@ -4181,6 +4177,7 @@ export function AppShell(): React.JSX.Element {
           discover: patch.discover,
           promptCache: patch.promptCache,
           reasoningReplay: patch.reasoningReplay,
+          vibeTool: patch.vibeTool,
           pricingProvider: patch.pricingProvider,
           fallbackModel: patch.fallbackModel,
           apiKeyEnv: patch.apiKeyEnv,
@@ -4202,7 +4199,6 @@ export function AppShell(): React.JSX.Element {
         ...(patch.apiKeyEnv ? { keyEnv: patch.apiKeyEnv } : {}),
         keyPresent: patch.envValue !== '',
       });
-      setProviderFrom('models');
     }
     setSelectedProvider(patch.key);
     setSettingsPage('provider');
@@ -4965,14 +4961,10 @@ export function AppShell(): React.JSX.Element {
               <AccountScreen
                 provider={selectedAccount.provider}
                 kind={selectedAccount.kind}
-                onOpenModels={() => {
-                  setSelectedProvider(selectedAccount.provider);
-                  setProviderFrom('account');
-                  setSettingsPage('provider');
-                }}
                 onRename={current => setAccountPrompt({ mode: 'rename', provider: selectedAccount.provider, current })}
                 needsModel={!modelReady(catalog.defaultModel, catalog.unavailable)}
-                onBack={() => setSettingsPage(parentOf('account'))}
+                onBack={() => setSettingsPage(accountFrom)}
+                backLabel={accountFrom === 'provider' ? 'Back to provider' : 'Back to models'}
                 onPickModel={() => {
                   setAgentPicker(pickerStart);
                   setAgentModelFor('global');
@@ -5012,7 +5004,13 @@ export function AppShell(): React.JSX.Element {
                     // carrying the global default) lands on the providers list's error row.
                     connection.send(encodeProvidersUpsert(selectedProviderInfo.key, { disabled })).catch(() => {});
                   }}
-                  onBack={() => setSettingsPage(providerFrom === 'account' ? 'account' : 'models')}
+                  onOpenAccount={() => {
+                    if (!selectedProviderInfo.account) return;
+                    setSelectedAccount({ provider: selectedProviderInfo.key, kind: selectedProviderInfo.account });
+                    setAccountFrom('provider');
+                    setSettingsPage('account');
+                  }}
+                  onBack={() => setSettingsPage('models')}
                 />
               ) : (
                 modelsPage

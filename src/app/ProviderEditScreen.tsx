@@ -17,7 +17,7 @@ import {
 import { font, radius, space, type Palette, useThemedStyles } from '../theme';
 import { CloseButton } from '../components/CloseButton';
 
-export type ProviderType = 'openai' | 'codex' | 'anthropic';
+export type ProviderType = 'openai' | 'codex' | 'anthropic' | 'mistral-vibe';
 
 /** Server rule for the config key (the MCP one: it becomes part of the model namespace). */
 const KEY_RE = /^[a-z0-9][a-z0-9_-]*$/;
@@ -32,6 +32,7 @@ export interface ProviderPatch {
   discover: boolean;
   promptCache: boolean;
   reasoningReplay: boolean;
+  vibeTool?: boolean;
   pricingProvider: string;
   fallbackModel: string;
   apiKeyEnv: string;
@@ -102,6 +103,8 @@ export function ProviderEditScreen({
   // `?? true`, not `?? false`: this one is on unless the owner turns it off. The providers that
   // document reasoning replay require it, and an endpoint that returns no reasoning gets none back.
   const [reasoningReplay, setReasoningReplay] = useState(provider?.reasoningReplay ?? true);
+  // On unless turned off, like promptCache: the plan's tool is the reason the provider exists.
+  const [vibeTool, setVibeTool] = useState(provider?.vibeTool ?? true);
   const [pricingProvider, setPricingProvider] = useState(provider?.pricingProvider ?? service?.pricingProvider ?? '');
   const [fallbackModel, setFallbackModel] = useState(provider?.fallbackModel ?? '');
   const [envValue, setEnvValue] = useState('');
@@ -114,7 +117,7 @@ export function ProviderEditScreen({
   const plan = provider?.account !== undefined;
   // An Anthropic provider with a key of its own (the Claude API, Anthropic-compatible relays) takes
   // its key from .env like an OpenAI one; a plan signs in on its own page instead.
-  const keyed = !plan && (openai || providerType === 'anthropic');
+  const keyed = !plan && (openai || providerType === 'anthropic' || providerType === 'mistral-vibe');
   // A custom provider gets a variable only once a key is given: a local endpoint needs none, and a
   // variable that holds nothing reads as a missing key.
   const derivedEnv = keyed && (service || envValue.trim()) ? envNameFor(key, service) : '';
@@ -166,6 +169,7 @@ export function ProviderEditScreen({
               discover,
               promptCache,
               reasoningReplay,
+              ...(providerType === 'mistral-vibe' ? { vibeTool } : {}),
               pricingProvider: pricingProvider.trim(),
               fallbackModel: fallbackModel.trim(),
               apiKeyEnv,
@@ -318,7 +322,7 @@ export function ProviderEditScreen({
             <View style={styles.category}>
               <Text style={styles.section}>engine</Text>
               <View style={styles.segment}>
-                {(['openai', 'codex', 'anthropic'] as const).map(type => (
+                {(['openai', 'codex', 'anthropic', 'mistral-vibe'] as const).map(type => (
                   <Pressable
                     key={type}
                     onPress={() => setProviderType(type)}
@@ -403,6 +407,17 @@ export function ProviderEditScreen({
                 <Text style={styles.switchLabel}>reasoning replay</Text>
                 <Switch value={reasoningReplay} onValueChange={setReasoningReplay} accessibilityLabel="Provider reasoning replay" />
               </View>
+              {providerType === 'mistral-vibe' ? (
+                <>
+                  <View style={styles.switchRow}>
+                    <Text style={styles.switchLabel}>vibe tool</Text>
+                    <Switch value={vibeTool} onValueChange={setVibeTool} accessibilityLabel="Provider vibe tool" />
+                  </View>
+                  <Text style={styles.note}>
+                    image, OCR, speech and transcription for agents · on unless switched off
+                  </Text>
+                </>
+              ) : null}
             </View>
 
             {openai ? (

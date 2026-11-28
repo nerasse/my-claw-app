@@ -4,33 +4,11 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, Vie
 import { BackButton, headerStyle } from '../components/BackButton';
 import { CopyButton } from '../components/CopyButton';
 import { accountsStore, useAccounts } from '../core/accounts';
+import { ACCOUNT_LABELS, accountSummary } from '../core/accountView';
 import { connection } from '../core/connection';
-import { encodeAccounts, type AccountKind, type AccountView, type AccountsRequest } from '../core/protocol';
+import { encodeAccounts, type AccountKind, type AccountsRequest } from '../core/protocol';
 import { font, radius, space, type Palette, useThemedStyles } from '../theme';
 import { CloseButton } from '../components/CloseButton';
-import { QuotaCard } from '../components/QuotaCard';
-import { encodeQuotaGet, encodeQuotaUnwatch, encodeQuotaWatch } from '../core/protocol';
-
-/** The words of each plan, one place. */
-export const ACCOUNT_LABELS: Record<AccountKind, { title: string; plan: string; signIn: string }> = {
-  codex: { title: 'ChatGPT', plan: 'Plus or Pro plan', signIn: 'Sign in with ChatGPT' },
-  claude: { title: 'Claude', plan: 'Pro or Max plan', signIn: 'Sign in with Claude' },
-};
-
-/** One line under the account's name: who is signed in, or what signing in gives. */
-export function accountSummary(kind: AccountKind, view: AccountView | undefined): string {
-  if (!view?.connected) return view?.login ? 'Sign-in in progress' : 'Not signed in';
-  if (kind === 'codex') {
-    return ['Connected', view.email, view.plan && `${view.plan[0]!.toUpperCase()}${view.plan.slice(1)}`]
-      .filter(Boolean)
-      .join(' · ');
-  }
-  // The account's identity is what tells two Claude plans apart: the email read at sign-in
-  // (server 0.7.118+). Without it the line said the same thing for both accounts.
-  return ['Connected', view.email, view.source === 'token' ? 'long-lived token' : undefined]
-    .filter(Boolean)
-    .join(' · ');
-}
 
 /** How long a second tap on Sign out stays armed. */
 const CONFIRM_MS = 4000;
@@ -51,8 +29,8 @@ export function AccountScreen({
   kind,
   needsModel,
   onBack,
+  backLabel,
   onPickModel,
-  onOpenModels,
   onRename,
 }: {
   /** The provider key the page is about. */
@@ -61,9 +39,9 @@ export function AccountScreen({
   /** No default model runs yet: once connected, the next step is choosing one. */
   needsModel: boolean;
   onBack: () => void;
+  /** Where Back says it goes: the provider page, or the models list for a plan just added. */
+  backLabel: string;
   onPickModel: () => void;
-  /** The provider's own page: its models, its settings, its removal. */
-  onOpenModels: () => void;
   onRename: (current: string) => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
@@ -84,18 +62,6 @@ export function AccountScreen({
     };
   }, []);
 
-  // The plan's own limits, read by the server while this page shows them. The watch replaces
-  // whatever the previous page watched: one per socket.
-  useEffect(() => {
-    connection.send(encodeQuotaWatch(provider)).catch(() => {});
-    return () => {
-      connection.send(encodeQuotaUnwatch()).catch(() => {});
-    };
-  }, [provider]);
-
-  const refreshQuota = React.useCallback(() => {
-    connection.send(encodeQuotaGet(provider, true)).catch(() => {});
-  }, [provider]);
   // A sign-in that ended clears what was typed for it: nothing secret lingers in a field.
   useEffect(() => {
     if (view?.connected) {
@@ -122,16 +88,15 @@ export function AccountScreen({
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        <BackButton onPress={onBack} label="Back to models" />
+        <BackButton onPress={onBack} label={backLabel} />
         <View style={styles.grow}>
           <Text style={styles.title} numberOfLines={1}>{view?.name ?? provider}</Text>
-          <Text style={styles.subtitle}>{labels.title} {labels.plan} · usage counts against the plan</Text>
+          <Text style={styles.subtitle}>{labels.title} {labels.plan} · sign-in and account</Text>
         </View>
         <CloseButton />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <QuotaCard provider={provider} onRefresh={refreshQuota} title="Plan usage" />
         {error ? (
           <Text style={styles.error} accessibilityLabel={`Account error ${error}`}>
             {error}
@@ -295,7 +260,7 @@ export function AccountScreen({
             ) : null}
           </View>
         ) : null}
-        {/* What the account is, rather than whether it is signed in: its name and its models. */}
+        {/* What the account is, rather than whether it is signed in: its name. */}
         {frame && view ? (
           <View style={styles.card}>
             <Pressable
@@ -308,17 +273,6 @@ export function AccountScreen({
                 <Text style={styles.hint} numberOfLines={1}>{`${view.name} · id ${provider}`}</Text>
               </View>
               <PencilIcon size={16} tone="faint" />
-            </Pressable>
-            <Pressable
-              onPress={onOpenModels}
-              style={styles.linkRow}
-              accessibilityRole="button"
-              accessibilityLabel="Open its models">
-              <View style={styles.grow}>
-                <Text style={styles.cardTitle}>Models</Text>
-                <Text style={styles.hint} numberOfLines={1}>what it offers, its settings, remove it</Text>
-              </View>
-              <ChevronIcon direction="right" size={16} tone="faint" />
             </Pressable>
           </View>
         ) : null}
@@ -339,7 +293,7 @@ const createStyles = (palette: Palette) => ({
     backgroundColor: palette.surface,
     borderWidth: 1,
     borderColor: palette.border,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     padding: space.md,
     gap: space.md,
   },

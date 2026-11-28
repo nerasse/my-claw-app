@@ -182,7 +182,8 @@ export interface BackLayers {
   setupFrom: SettingsPage;
   /** The devices page opened from the get started returns to it. */
   devicesFrom: 'index' | 'setup';
-  providerFrom: 'models' | 'account';
+  /** Where the sign-in page returns: its provider page now, or the models list for a new plan. */
+  accountFrom: 'models' | 'provider';
   setLayerTarget: (value: null) => void;
   archivesOpen: boolean;
   setArchivesOpen: (value: boolean) => void;
@@ -332,7 +333,7 @@ export function closeTopLayer(layers: BackLayers): boolean {
     modelPickerFrom,
     setupFrom,
     devicesFrom,
-    providerFrom,
+    accountFrom,
     setLayerTarget,
     archivesOpen,
     setArchivesOpen,
@@ -599,7 +600,7 @@ export function closeTopLayer(layers: BackLayers): boolean {
         providerSearch.current.clear();
         return true;
       }
-      setSettingsPage(providerFrom === 'account' ? 'account' : 'models');
+      setSettingsPage('models');
       return true;
     }
     if (settingsPage === 'provider-env') {
@@ -615,6 +616,10 @@ export function closeTopLayer(layers: BackLayers): boolean {
       if (providerEdit?.mode === 'create') setSettingsPage('provider-add');
       else setSettingsPage('provider');
       setProviderEdit(null);
+      return true;
+    }
+    if (settingsPage === 'account') {
+      setSettingsPage(accountFrom);
       return true;
     }
     if (settingsPage === 'scope') {

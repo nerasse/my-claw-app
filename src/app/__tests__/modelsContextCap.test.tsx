@@ -39,7 +39,6 @@ function render(frame: AgentsConfigResultFrame, onOpenContextCap = jest.fn()): R
         onBack={() => {}}
         onNewProvider={() => {}}
         onOpenProvider={() => {}}
-        onOpenAccount={() => {}}
         onOpenDefaultModel={() => {}}
         onOpenFallback={() => {}}
         onSetRetry={() => {}}

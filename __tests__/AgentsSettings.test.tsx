@@ -475,7 +475,7 @@ describe('providers', () => {
     await emit(providersConfig());
     await openProviders(tree);
     expect(labelsOf(tree)).toEqual(expect.arrayContaining(['Open provider litellm', 'Open provider anthropic']));
-    expect(textsOf(tree)).toEqual(expect.arrayContaining(['2 models · key set (LITELLM_API_KEY)']));
+    expect(textsOf(tree)).toEqual(expect.arrayContaining(['litellm · key set (LITELLM_API_KEY) · 2 models']));
     await settleAndUnmount(tree);
   });
 

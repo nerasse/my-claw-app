@@ -141,7 +141,7 @@ export function QuotaCard({
   if (!outcome.ok) {
     const text =
       outcome.code === 'sign-in-expired' || outcome.code === 'not-signed-in'
-        ? 'Usage unavailable — the sign-in is missing or expired.'
+        ? outcome.message
         : outcome.code === 'rate-limited'
           ? 'Usage read rate-limited by the provider.'
           : 'Usage unavailable.';
@@ -269,7 +269,7 @@ function createStyles(palette: Palette) {
       backgroundColor: palette.surface,
       borderWidth: 1,
       borderColor: palette.border,
-      borderRadius: radius.md,
+      borderRadius: radius.lg,
       padding: space.md,
       gap: space.sm,
     },

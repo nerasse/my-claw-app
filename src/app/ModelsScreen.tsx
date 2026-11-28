@@ -1,55 +1,18 @@
 import { ChevronIcon, PlusIcon } from '../components/icons';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import type { AgentsConfigResultFrame, ProviderInfo } from '../core/protocol';
 import { connection } from '../core/connection';
 import { encodeQuotaGet } from '../core/protocol';
-import { QuotaLine } from '../components/QuotaCard';
 import { useModelCatalog, useModelIndex } from '../core/model';
-import { discoveryLine } from '../core/providerServices';
 import { font, radius, space, type Palette, useThemedStyles } from '../theme';
 import { useDismissKeyboard } from '../core/keyboard';
 import { DiscoveryButton, DiscoveryNote } from '../components/DiscoveryRefresh';
 import { useAccounts } from '../core/accounts';
-import type { AccountKind, AccountView } from '../core/protocol';
-import { ACCOUNT_LABELS, accountSummary } from './AccountScreen';
+import { ProviderRow } from './ProviderRow';
 import { CloseButton } from '../components/CloseButton';
+import { BackButton, headerStyle } from '../components/BackButton';
 import { shortTokens } from '../core/context';
-
-/** A plan in the providers list: its name, its kind, and whether it is signed in. */
-function PlanRow({
-  provider,
-  kind,
-  view,
-  onOpen,
-}: {
-  provider: ProviderInfo;
-  kind: AccountKind;
-  view: AccountView | undefined;
-  onOpen: () => void;
-}): React.JSX.Element {
-  const styles = useThemedStyles(createStyles);
-  const name = provider.group || provider.key;
-  // The account frame says more (email, plan); the providers snapshot alone still says signed in.
-  const summary = view ? accountSummary(kind, view) : provider.keyPresent ? 'Connected' : 'Not signed in';
-  const connected = view?.connected ?? provider.keyPresent;
-  return (
-    <Pressable style={[styles.row, styles.link]} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Open account ${name}`}>
-      <View style={styles.linkMain}>
-        <View style={styles.linkTitleLine}>
-          <Text style={styles.linkTitle}>{name}</Text>
-          <Text style={styles.badge}>{`${ACCOUNT_LABELS[kind].title} plan`}</Text>
-          {provider.disabled ? <Text style={styles.badgeOff}>off</Text> : null}
-        </View>
-        <Text style={[styles.hint, connected && styles.connected]} numberOfLines={1}>
-          {`${summary} · ${provider.models} model${provider.models === 1 ? '' : 's'}`}
-        </Text>
-        {provider.quota ? <QuotaLine provider={provider.key} /> : null}
-      </View>
-      <ChevronIcon direction="right" size={16} tone="faint" />
-    </Pressable>
-  );
-}
 
 /** "30 s, 1 min, 2 min": the waits as the owner reads them, seconds under a minute. */
 export function retryScheduleText(delaysMs: readonly number[]): string {
@@ -82,7 +45,6 @@ export function ModelsScreen({
   onBack,
   onNewProvider,
   onOpenProvider,
-  onOpenAccount,
   onOpenDefaultModel,
   onOpenFallback,
   onSetRetry,
@@ -101,7 +63,6 @@ export function ModelsScreen({
   onBack: () => void;
   onNewProvider: () => void;
   onOpenProvider: (key: string) => void;
-  onOpenAccount: (provider: string, kind: AccountKind) => void;
   onOpenDefaultModel: () => void;
   onOpenFallback: () => void;
   onSetRetry: (enabled: boolean) => void;
@@ -111,6 +72,15 @@ export function ModelsScreen({
   const styles = useThemedStyles(createStyles);
   const catalog = useModelCatalog();
   const byId = useModelIndex(catalog.models);
+  /** The half nobody can run, counted per provider so a row says what its page shows. */
+  const unavailableByProvider = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const model of catalog.unavailable ?? []) {
+      const key = model.provider ?? config?.defaultProvider ?? '';
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [catalog.unavailable, config?.defaultProvider]);
   /** Ids are what the config stores; the label is what every other screen shows. */
   const labelOf = (modelId: string): string => byId.get(modelId)?.label ?? modelId;
   // The tags are a page of their own now, not a provider row: the list is the providers alone.
@@ -132,13 +102,7 @@ export function ModelsScreen({
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <Pressable
-          onPress={onBack}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Back to settings">
-          <ChevronIcon direction="left" size={22} tone="text" />
-        </Pressable>
+        <BackButton onPress={onBack} label="Back to settings" />
         <View style={styles.headerText}>
           <Text style={styles.title}>Models</Text>
           <Text style={styles.subtitle}>
@@ -150,7 +114,7 @@ export function ModelsScreen({
         <DiscoveryButton />
         <Pressable
           onPress={onNewProvider}
-          style={styles.backButton}
+          style={styles.headerAction}
           accessibilityRole="button"
           accessibilityLabel="New provider">
           <PlusIcon size={18} tone="text" />
@@ -272,49 +236,12 @@ export function ModelsScreen({
           {real.map((provider, index) => (
             <View key={provider.key}>
               {index > 0 ? <View style={styles.separator} /> : null}
-              {provider.account ? (
-                <PlanRow
-                  provider={provider}
-                  kind={provider.account}
-                  view={accounts?.accounts?.find(account => account.provider === provider.key)}
-                  onOpen={() => onOpenAccount(provider.key, provider.account!)}
-                />
-              ) : (
-              <Pressable
-                style={[styles.row, styles.link]}
+              <ProviderRow
+                provider={provider}
+                account={accounts?.accounts?.find(account => account.provider === provider.key)}
+                unavailable={unavailableByProvider.get(provider.key) ?? 0}
                 onPress={() => onOpenProvider(provider.key)}
-                accessibilityRole="button"
-                accessibilityLabel={`Open provider ${provider.group || provider.key}`}>
-                <View style={styles.linkMain}>
-                  <View style={styles.linkTitleLine}>
-                    <Text style={styles.linkTitle}>{provider.group || provider.key}</Text>
-                    {/* Only when there is a word to show: an empty pill is a shape that asks a
-                        question and answers nothing. */}
-                    {provider.type ? <Text style={styles.badge}>{provider.type}</Text> : null}
-                    {provider.discover ? <Text style={styles.badge}>discovery</Text> : null}
-                    {provider.disabled ? <Text style={styles.badgeOff}>off</Text> : null}
-                  </View>
-                  {/* A refused key is said here too: "0 models · key set" read as fine. */}
-                  {provider.discovery?.state === 'failed' ? (
-                    <Text style={[styles.hint, styles.hintFailed]} numberOfLines={1}>
-                      {`${provider.group ? `${provider.key} · ` : ''}${discoveryLine(provider).text}`}
-                    </Text>
-                  ) : (
-                    <Text style={styles.hint} numberOfLines={1}>
-                      {`${provider.group ? `${provider.key} · ` : ''}${provider.models} model${
-                        provider.models === 1 ? '' : 's'
-                      }${
-                        provider.keyEnv
-                          ? ` · key ${provider.keyPresent ? 'set' : 'missing'} (${provider.keyEnv})`
-                          : ' · no key needed'
-                      }`}
-                    </Text>
-                  )}
-                  {provider.quota ? <QuotaLine provider={provider.key} /> : null}
-                </View>
-                <ChevronIcon direction="right" size={16} tone="faint" />
-              </Pressable>
-              )}
+              />
             </View>
           ))}
         </View>
@@ -352,26 +279,17 @@ const createStyles = (palette: Palette) => ({
     textTransform: 'uppercase' as const,
   },
 
-  connected: { color: palette.ok },
   error: {
     color: palette.danger,
     fontSize: font.small,
     paddingHorizontal: space.lg,
     paddingBottom: space.sm,
   },
-  header: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: space.md,
-    paddingBottom: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: palette.border,
-  },
-  backButton: {
+  header: headerStyle(palette),
+  headerAction: {
     width: 40,
     height: 40,
     borderRadius: radius.sm,
-    backgroundColor: palette.surfaceAlt,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
@@ -395,32 +313,7 @@ const createStyles = (palette: Palette) => ({
   },
   link: { flexDirection: 'row' as const, alignItems: 'center' as const },
   linkMain: { flex: 1, gap: 2 },
-  linkTitleLine: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm, flexWrap: 'wrap' as const },
   linkTitle: { fontSize: font.body, fontWeight: '600' as const, color: palette.text },
   hint: { fontSize: font.small, color: palette.textMuted },
-  hintFailed: { color: palette.danger },
   separator: { height: 1, backgroundColor: palette.border, marginLeft: space.md },
-  badge: {
-    fontSize: font.micro,
-    color: palette.textFaint,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: radius.sm,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    textTransform: 'uppercase' as const,
-    letterSpacing: 0.3,
-  },
-  /** "off": the same chip shape as a badge, in the muted tone a switched-off thing reads as. */
-  badgeOff: {
-    fontSize: font.micro,
-    color: palette.textFaint,
-    borderWidth: 1,
-    borderColor: palette.textFaint,
-    borderRadius: radius.sm,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    textTransform: 'uppercase' as const,
-    letterSpacing: 0.3,
-  },
 });

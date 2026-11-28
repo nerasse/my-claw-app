@@ -76,8 +76,27 @@ nobody can reach.
   and the history is a row of the Tools page.
 - The ChatGPT and Claude plans are providers, listed with the keyed ones under Models, not a
   Subscriptions section apart: "subscription or API key, it is a provider". A plan is named on the
-  way in, several of a kind can exist, and each has its page: sign in or out, rename, its models
-  (server docs/subscription-accounts.md).
+  way in, several of a kind can exist, and each opens the same provider page as a keyed one: an
+  `Account` row there leads to sign in, sign out and rename, while the model list, the usage and
+  the settings live on the page itself (server docs/subscription-accounts.md).
+
+## One provider page, one row (2026-11-28)
+
+Every provider, plan or key, wears the same row in Models: name, engine or plan badge, discovery
+and `off` chips, then one second line with the config key, its state and the model counts. A plan
+row used to have its own component and wording; it is gone (`src/app/ProviderRow.tsx`).
+
+Every provider also opens the same page (`ProviderScreen`):
+
+- a status card: `Account` for a plan, `API key` for a keyed provider, then the `Active` switch;
+- the `Usage` card when the provider publishes limits;
+- the model card, with `+ declare a model` and the `not runnable (N)` section.
+
+All card content shares the same inset (the row's own padding, no extra body padding), the cards
+share one radius and one width, and the switches share one right edge. The counts read
+`N runnable · M not runnable` whenever a provider has unavailable models, so a row and its page can
+never disagree. The sign-in page is a sub-page now: `Back to provider`, or `Back to models` for a
+plan just added.
 
 ## Adding and editing a provider (2026-10-05)
 

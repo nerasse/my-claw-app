@@ -77,6 +77,12 @@ async function openProviders(extra: unknown[] = []): Promise<Tree> {
   return tree;
 }
 
+/** Every provider opens its own page; a plan's sign-in page is the Account row on it. */
+async function openAccount(tree: Tree, name: string): Promise<void> {
+  await press(tree, `Open provider ${name}`);
+  await press(tree, 'Open account and sign-in');
+}
+
 beforeEach(() => {
   chatStore.clearAll();
   accountsStore.reset();
@@ -89,7 +95,7 @@ test('ChatGPT: Sign in shows the code to enter and the page to open, then the ac
   const tree = await openProviders();
   await waitFor(() => sent().some(frame => frame.type === 'accounts.get'));
   await emit(accounts());
-  await press(tree, 'Open account ChatGPT perso');
+  await openAccount(tree, 'ChatGPT perso');
 
   bridge.sendMessage.mockClear();
   await press(tree, 'Sign in with ChatGPT');
@@ -116,7 +122,7 @@ test('ChatGPT: Sign in shows the code to enter and the page to open, then the ac
 test('sign-out asks a second tap; a failed ChatGPT sign-in says why', async () => {
   const tree = await openProviders();
   await emit(accounts([chatgpt({ connected: true, email: 'owner@example.com', plan: 'pro' }), claude()]));
-  await press(tree, 'Open account ChatGPT perso');
+  await openAccount(tree, 'ChatGPT perso');
   bridge.sendMessage.mockClear();
   await press(tree, 'Sign out');
   expect(sent().some(frame => frame.type === 'accounts.logout')).toBe(false);
@@ -132,7 +138,7 @@ test('sign-out asks a second tap; a failed ChatGPT sign-in says why', async () =
 test('Claude: the code its page shows is pasted back; a token goes through its own field; it signs out like ChatGPT', async () => {
   const tree = await openProviders();
   await emit(accounts());
-  await press(tree, 'Open account Claude');
+  await openAccount(tree, 'Claude');
   await press(tree, 'Sign in with Claude');
   await emit(accounts([chatgpt(), claude({ connected: false, login: { url: 'https://platform.claude.com/oauth/authorize?x=1', expiresAt: Date.now() + 600_000 } })]));
 
@@ -231,7 +237,7 @@ test('a plan cannot take a name another provider already reads as, on the way in
   await press(tree, 'Back to models');
 
   // Renaming a plan to its own name is not a clash; to another provider's is.
-  await press(tree, 'Open account ChatGPT perso');
+  await openAccount(tree, 'ChatGPT perso');
   // The page draws its rename once the server has said how the account stands.
   await emit(accounts());
   await waitFor(() => labelsOf(tree).includes('Rename this account'));
@@ -247,7 +253,7 @@ test('a plan cannot take a name another provider already reads as, on the way in
 test('another window adding an account does not take this one to its page', async () => {
   const tree = await openProviders();
   await emit(accounts([chatgpt(), claude(), { provider: 'claude-2', kind: 'claude', name: 'Claude 2', connected: false }], { added: 'claude-2' }));
-  expect(labelsOf(tree)).toContain('Open account ChatGPT perso');
+  expect(labelsOf(tree)).toContain('Open provider ChatGPT perso');
   expect(labelsOf(tree)).not.toContain('Rename this account');
   await unmount(tree);
 });

@@ -22,7 +22,7 @@ export interface ProviderService {
   /** The key and the variable that first account gets: a later one is derived from its name. */
   key: string;
   env: string;
-  type: 'openai' | 'anthropic';
+  type: 'openai' | 'anthropic' | 'mistral-vibe';
   /** Empty: the engine's own default (api.anthropic.com). */
   baseUrl: string;
   pricingProvider: string;
@@ -111,6 +111,18 @@ export const PROVIDER_SERVICES: readonly ProviderService[] = [
     env: 'MISTRAL_API_KEY',
     type: 'openai',
     baseUrl: 'https://api.mistral.ai/v1',
+    pricingProvider: 'mistral',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+  },
+  {
+    id: 'mistral-vibe',
+    label: 'Mistral Vibe',
+    hint: 'the Vibe plan allowance, models included',
+    name: 'Mistral Vibe',
+    key: 'mistral-vibe',
+    env: 'MISTRAL_VIBE_API_KEY',
+    type: 'mistral-vibe',
+    baseUrl: '',
     pricingProvider: 'mistral',
     keyUrl: 'https://console.mistral.ai/api-keys',
   },

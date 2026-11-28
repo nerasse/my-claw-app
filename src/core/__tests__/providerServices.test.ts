@@ -11,9 +11,9 @@ import {
 const service = (id: string) => PROVIDER_SERVICES.find(s => s.id === id)!;
 
 describe('the table', () => {
-  it('holds the eleven services, each with its address, its variable and its key page', () => {
+  it('holds the twelve services, each with its address, its variable and its key page', () => {
     expect(PROVIDER_SERVICES.map(s => s.id)).toEqual([
-      'openrouter', 'opencode-go', 'opencode-zen', 'claude-api', 'openai', 'groq', 'mistral', 'deepseek', 'gemini', 'xai',
+      'openrouter', 'opencode-go', 'opencode-zen', 'claude-api', 'openai', 'groq', 'mistral', 'mistral-vibe', 'deepseek', 'gemini', 'xai',
       'synthetic',
     ]);
     for (const s of PROVIDER_SERVICES) {
