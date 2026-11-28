@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, us
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { View } from 'react-native';
 import { space } from '../theme';
-import { HISTORY_GUTTER, threadCells } from '../core/threadScroll';
+import { HISTORY_GUTTER, NEAR_NEWEST_PX, threadCells } from '../core/threadScroll';
 import type { ThreadListProps } from './threadListTypes';
 
 const AT_END_PX = 2;
@@ -23,6 +23,11 @@ const cell: React.CSSProperties = { position: 'absolute', top: 0, left: 0, width
 function atEnd(element: HTMLElement): boolean {
   return element.scrollHeight - element.clientHeight - element.scrollTop <= AT_END_PX;
 }
+// The jump arrow reads a wider threshold than the follow: at 2 px it would light on the
+// sub-pixel wobble of a re-render, and 120 px is what the native list already uses.
+function nearEnd(element: HTMLElement): boolean {
+  return element.scrollHeight - element.clientHeight - element.scrollTop <= NEAR_NEWEST_PX;
+}
 
 export function ThreadList({
   ref, rows, rowKey, renderRow, contentStyle, olderEnd, newestEnd, opening, page, chase = true, onLoadOlder, onAtNewest,
@@ -30,6 +35,7 @@ export function ThreadList({
   const scroller = useRef<HTMLDivElement>(null);
   const lastTop = useRef(0);
   const atNewest = useRef(true);
+  const nearNewest = useRef(true);
   const [ready, setReady] = useState(false);
   // The fold hold, see `holdAnchor`. A ref keeps the timer across renders; the state is what the
   // virtualizer's options read, so the re-render that flips `anchorTo` happens the moment the
@@ -171,6 +177,22 @@ export function ThreadList({
     return () => cancelAnimationFrame(frame);
   }, [anchored, cells, chase, ready, virtualizer]);
 
+  // "At the newest" is also a place, not only a scroll event: content can grow under a
+  // stationary scroller (a fold opened at the bottom of a live run) and no scroll event fires
+  // to say the end moved away, leaving the jump arrow hidden while the newest line is under the
+  // fold. Re-read both thresholds whenever the rows change.
+  useEffect(() => {
+    const element = scroller.current;
+    if (!ready || !element) return;
+    const newest = atEnd(element);
+    if (atNewest.current !== newest) atNewest.current = newest;
+    const near = nearEnd(element);
+    if (near !== nearNewest.current) {
+      nearNewest.current = near;
+      onAtNewest(near);
+    }
+  }, [cells, ready, onAtNewest]);
+
   useEffect(() => {
     const element = scroller.current;
     if (!element || element.clientHeight === 0) return;
@@ -203,9 +225,11 @@ export function ThreadList({
           const movingUp = offset < lastTop.current;
           lastTop.current = offset;
           const newest = atEnd(element);
-          if (atNewest.current !== newest) {
-            atNewest.current = newest;
-            onAtNewest(newest);
+          if (atNewest.current !== newest) atNewest.current = newest;
+          const near = nearEnd(element);
+          if (near !== nearNewest.current) {
+            nearNewest.current = near;
+            onAtNewest(near);
           }
           // One screen ahead: the page lands above the reader while they are still reading.
           if (movingUp && offset <= element.clientHeight) arm();

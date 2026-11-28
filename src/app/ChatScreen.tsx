@@ -1176,6 +1176,14 @@ export function ChatScreen({
     },
     [blocks, expandedFolds],
   );
+  // The chase stops only when the fold the reader opened is the one at the end of the thread:
+  // a fold opened higher up must not pin the list while a run keeps appending below it
+  // (owner, 2026-11-28).
+  const chase = useMemo(() => {
+    const last = rows[rows.length - 1];
+    if (!last || (last.kind !== 'group' && last.kind !== 'folded')) return true;
+    return !isBlockOpen(last, rows.length - 1);
+  }, [rows, isBlockOpen]);
   const toggleFold = useCallback(
     (index: number) => {
       const row = rows[index];
@@ -1769,7 +1777,7 @@ export function ChatScreen({
                 newestEnd={newestEnd}
                 opening={historyOpening}
                 page={historyPage}
-                chase={expandedFolds.size === 0}
+                chase={chase}
                 onLoadOlder={loadOlder}
                 onAtNewest={onAtNewest}
               />
