@@ -10,6 +10,12 @@ import type { ThreadListProps } from './threadListTypes';
 
 // The native anchor compares against an offset it has already corrected, not the reader's intent.
 const FOLLOW_THRESHOLD = 2_147_483_647;
+// The web list hides its surface until the last row is mounted at the real end; the native list
+// mounts visible with estimated heights, and every first measure moved the rows (and the custom
+// scrollbar thumb) under the reader on reload. Same rule here: invisible until the initial rows
+// have measured.
+const HIDDEN = { opacity: 0 } as const;
+const INITIAL_ROWS = 12;
 
 export function ThreadList({
   ref, rows, rowKey, renderRow, contentStyle, olderEnd, newestEnd, page, chase = true, onLoadOlder, onAtNewest,
@@ -36,12 +42,18 @@ export function ThreadList({
   /** The fold being held open or closed: its data index and the height it had when it was clicked. */
   const heldFold = useRef<{ index: number; height: number } | null>(null);
   const [measure, setMeasure] = useState<{ viewport: number; content: number }>();
+  const [ready, setReady] = useState(false);
+  const readyRef = useRef(false);
   const data = useMemo(() => [...rows].reverse(), [rows]);
   // The list hands its own (reversed) index; the row's reading-order index is the other end.
   const count = data.length;
   const onRowLayout = useCallback((index: number) => (event: LayoutChangeEvent) => {
     const height = event.nativeEvent.layout.height;
     rowHeights.current.set(index, height);
+    if (!readyRef.current && rowHeights.current.size >= Math.min(count, INITIAL_ROWS)) {
+      readyRef.current = true;
+      setReady(true);
+    }
     // The held fold just changed size: keep its far edge -- the header the reader clicked --
     // where it is on screen by moving the scroll with the growth. The content below gives way
     // (the end drifts, which is the point: the space has to come from somewhere) and everything
@@ -55,7 +67,7 @@ export function ThreadList({
       heldRow.height = height;
       if (delta !== 0) list.current?.scrollToOffset({ offset: offset.current + delta, animated: false });
     }
-  }, []);
+  }, [count]);
   const head = spine(useChatFontScale()).head;
   const renderItem = useCallback(
     ({ item, index }: { item: ChatRow; index: number }) => (
@@ -125,6 +137,10 @@ export function ThreadList({
   }, [trackEnd, viewport]);
 
   useEffect(() => {
+    if (count === 0) setReady(true);
+  }, [count]);
+
+  useEffect(() => {
     if (!page.hasMore || page.loading || page.failed || !measure) return;
     const overflow = measure.content - measure.viewport;
     if (overflow <= 1 || (page.countOnly && overflow - offset.current <= 1)) onLoadOlder();
@@ -136,6 +152,7 @@ export function ThreadList({
         ref={list}
         {...scrollProps}
         onScrollBeginDrag={beginGesture}
+        style={ready ? undefined : HIDDEN}
         inverted
         scrollsChildToFocus={false}
         maintainVisibleContentPosition={{
