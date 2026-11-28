@@ -36,10 +36,10 @@ export function ThreadList({
   useImperativeHandle(ref, () => ({
     getOffset: () => offset.current,
     scrollTo: position => list.current?.scrollToOffset({ offset: position, animated: true }),
-    scrollToNewest: animated => {
+    scrollToNewest: () => {
       setFollowing(true);
       onAtNewest(true);
-      list.current?.scrollToOffset({ offset: 0, animated });
+      list.current?.scrollToOffset({ offset: 0, animated: false });
     },
   }), [onAtNewest]);
 

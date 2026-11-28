@@ -97,7 +97,9 @@ describe('a pending question and the keyboard', () => {
 
     expect(scrollToOffset).not.toHaveBeenCalled();
     act(() => field.props.onFocus());
-    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: true });
+    // A jump, not a glide: the field has to be in view the moment it focuses, and the
+    // keyboard's own lift measures from wherever the list sits (2026-11-28).
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
 
     act(() => tree.unmount());
   });

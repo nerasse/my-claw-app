@@ -67,13 +67,28 @@ export function ThreadList({
   useImperativeHandle(ref, () => ({
     getOffset: () => scroller.current?.scrollTop ?? 0,
     scrollTo: offset => virtualizer.scrollToOffset(offset),
-    scrollToNewest: animated => {
+    scrollToNewest: () => {
       // The state follows the intent, not only the scroll event that lands a frame later: a send
       // that jumps here must keep following the run it just started even if the browser coalesces
       // the event (owner, 2026-11-22).
       atNewest.current = true;
       onAtNewest(true);
-      virtualizer.scrollToEnd({ behavior: animated ? 'smooth' : 'auto' });
+      // Instant, and a frame late, both on purpose.
+      //
+      // A jump answers the same tick the store took the message: the rows it appends are not
+      // committed yet, and a scroll issued now targets the bottom as it was -- the reader
+      // landed one message short of their own send, and the follow (which only holds within
+      // `scrollEndThreshold` of the end) never engaged (owner, 2026-11-28). One rAF later the
+      // commit and the sizer have landed, and the write goes to the true end.
+      //
+      // Smooth, meanwhile, was the crawl the owner watched "slower and slower and never at the
+      // bottom": the fork retargets a smooth scroll on every frame while the run appends, and
+      // each retarget restarts the browser's own animation from wherever it stands -- 60
+      // restarts a second against a target that keeps moving, until the 5 s reconcile valve
+      // gives up and strands it mid-thread. A jump is what the arrow says it is.
+      requestAnimationFrame(() => {
+        virtualizer.scrollToEnd({ behavior: 'auto' });
+      });
     },
   }), [onAtNewest, virtualizer]);
 
@@ -109,15 +124,35 @@ export function ThreadList({
     return () => clearTimeout(timer);
   }, [ready, count, virtualizer]);
 
+  // The page that answers a gesture is one page. A trackpad flick fires dozens of wheel events
+  // against the top, and a page per event prepended thousands of entries a second, each one
+  // re-anchoring the scroll under the reader: the thread "jumped around" while they scrolled
+  // up (owner, 2026-11-28). The arm is the reader's own motion -- a wheel tick, a key, a drag
+  // that moves -- and the answer spends it. The `fits` and `countOnly` asks below never needed
+  // one: a thread that does not overflow must page until it does.
+  const armed = useRef(false);
   const askOlder = useCallback(() => {
-    if (ready && page.hasMore && !page.loading && !page.failed) onLoadOlder();
+    if (ready && page.hasMore && !page.loading && !page.failed && armed.current) {
+      armed.current = false;
+      onLoadOlder();
+    }
   }, [onLoadOlder, page, ready]);
+  const arm = useCallback((): void => {
+    armed.current = true;
+    // A page already in flight: the arm waits for the one after it.
+    askOlder();
+  }, [askOlder]);
 
   useEffect(() => {
     const element = scroller.current;
     if (!element || element.clientHeight === 0) return;
     const fits = element.scrollHeight <= element.clientHeight + AT_END_PX;
-    if (fits || (page.countOnly && element.scrollTop <= AT_END_PX)) askOlder();
+    // The `fits` and `countOnly` paths ask without a gesture: a short thread pages until it
+    // overflows, and a page of journal-only entries has nothing for the reader to trip over.
+    if (fits || (page.countOnly && element.scrollTop <= AT_END_PX)) {
+      armed.current = true;
+      askOlder();
+    }
   }, [askOlder, page.countOnly, visibleRows]);
 
   return (
@@ -145,14 +180,14 @@ export function ThreadList({
             onAtNewest(newest);
           }
           // One screen ahead: the page lands above the reader while they are still reading.
-          if (movingUp && offset <= element.clientHeight) askOlder();
+          if (movingUp && offset <= element.clientHeight) arm();
         }}
         onWheel={event => {
-          if (event.deltaY < 0 && event.currentTarget.scrollTop <= AT_END_PX) askOlder();
+          if (event.deltaY < 0 && event.currentTarget.scrollTop <= AT_END_PX) arm();
         }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget || event.currentTarget.scrollTop > AT_END_PX) return;
-          if (event.key === 'Home' || event.key === 'PageUp' || event.key === 'ArrowUp') askOlder();
+          if (event.key === 'Home' || event.key === 'PageUp' || event.key === 'ArrowUp') arm();
         }}
       >
         <View style={[contentStyle, unpaddedColumn]}>

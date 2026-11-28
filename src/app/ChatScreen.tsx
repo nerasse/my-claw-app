@@ -339,7 +339,7 @@ export function ChatScreen({
     setAtBottom(atNewest);
     chatStore.setTrimAllowed(threadId, atNewest);
   }, [threadId]);
-  const scrollToNewest = useCallback((animated: boolean) => listRef.current?.scrollToNewest(animated), []);
+  const scrollToNewest = useCallback(() => listRef.current?.scrollToNewest(), []);
   useLayoutEffect(() => onAtNewest(true), [onAtNewest]);
   const commands = useCommands();
   const inCommandRef = useRef(false);
@@ -826,7 +826,7 @@ export function ChatScreen({
           setLocation(undefined);
           setAddressOverride(null);
           onSend(text, refs, locationToSend);
-          scrollToNewest(true);
+          scrollToNewest();
         } catch (err) {
           setUploadError(err instanceof Error ? err.message : 'upload failed');
           // The field is cleared the moment the send is fired, and the upload runs after it: a
@@ -842,7 +842,7 @@ export function ChatScreen({
       setLocation(undefined);
       setAddressOverride(null);
       onSend(text, undefined, locationToSend);
-      scrollToNewest(true);
+      scrollToNewest();
     }
     if (Platform.OS !== 'web' && prefs.get().dismissKeyboardOnSend) Keyboard.dismiss();
     consumeDraft();
@@ -1166,7 +1166,7 @@ export function ChatScreen({
       return;
     }
     probedRef.current = false;
-    scrollToNewest(true);
+    scrollToNewest();
   }, [applyPad, scrollToNewest]);
 
   useEffect(() => {
@@ -1771,7 +1771,7 @@ export function ChatScreen({
           {!atBottom && items.length > 0 ? (
             <Pressable
               style={styles.jump}
-              onPress={() => scrollToNewest(true)}
+              onPress={() => scrollToNewest()}
               accessibilityRole="button"
               accessibilityLabel="Jump to latest message">
               <ArrowIcon size={13} tone="text" />
@@ -1788,7 +1788,7 @@ export function ChatScreen({
           // thread: the bottom of the list is where it is.
           <Pressable
             style={styles.questionPill}
-            onPress={() => scrollToNewest(true)}
+            onPress={() => scrollToNewest()}
             accessibilityRole="button"
             accessibilityLabel="Go to the pending question">
             <Text style={styles.questionPillText}>

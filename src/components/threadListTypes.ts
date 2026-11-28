@@ -4,7 +4,7 @@ import type { HistoryPage } from '../core/chat';
 import type { ChatRow } from '../core/runRows';
 
 export interface ThreadListHandle {
-  scrollToNewest(animated: boolean): void;
+  scrollToNewest(): void;
   scrollTo(offset: number): void;
   getOffset(): number;
 }
