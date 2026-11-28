@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, us
 import { FlatList, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { ChatRow } from '../core/runRows';
 import { NEAR_NEWEST_PX } from '../core/threadScroll';
+import { useChatFontScale } from '../theme';
+import { drawsNothingYet } from './Bubble';
 import { useScrollIndicator } from './ScrollIndicator';
+import { spine } from './spine';
 import type { ThreadListProps } from './threadListTypes';
 
 // The native anchor compares against an offset it has already corrected, not the reader's intent.
@@ -50,11 +53,18 @@ export function ThreadList({
       if (delta !== 0) list.current?.scrollToOffset({ offset: offset.current + delta, animated: false });
     }
   }, []);
+  const head = spine(useChatFontScale()).head;
   const renderItem = useCallback(
     ({ item, index }: { item: ChatRow; index: number }) => (
-      <View onLayout={onRowLayout(index)}>{renderRow(item, count - 1 - index)}</View>
+      // Same head line as the web cell: a waiting bubble draws nothing until its reveal or first
+      // token, and the row must not jump from 0 px to full height when the text lands.
+      <View
+        onLayout={onRowLayout(index)}
+        style={item.kind === 'item' && item.item.kind === 'text' && drawsNothingYet(item.item) ? { minHeight: head } : undefined}>
+        {renderRow(item, count - 1 - index)}
+      </View>
     ),
-    [count, onRowLayout, renderRow],
+    [count, head, onRowLayout, renderRow],
   );
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = event.nativeEvent.contentOffset.y;

@@ -2,8 +2,10 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { View } from 'react-native';
-import { space } from '../theme';
+import { space, useChatFontScale } from '../theme';
 import { HISTORY_GUTTER, NEAR_NEWEST_PX, threadCells } from '../core/threadScroll';
+import { drawsNothingYet } from './Bubble';
+import { spine } from './spine';
 import type { ThreadListProps } from './threadListTypes';
 
 const AT_END_PX = 2;
@@ -42,6 +44,7 @@ export function ThreadList({
   // reader clicks.
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [anchored, setAnchored] = useState(true);
+  const head = spine(useChatFontScale()).head;
   const cells = useMemo(() => threadCells(rows), [rows]);
   const count = cells.length + (newestEnd ? 1 : 0);
   const getScrollElement = useCallback(() => scroller.current, []);
@@ -247,8 +250,13 @@ export function ThreadList({
             <div style={{ ...cell, top: space.sm }}>{olderEnd}</div>
             {visibleRows.map(item => {
               const entry = cells[item.index];
+              const row = entry?.row;
+              // A waiting bubble draws nothing until its reveal or first token (Bubble returns
+              // null), so the cell keeps one head line: the row must not jump from 0 px to full
+              // height when the text lands.
+              const minHeight = row?.kind === 'item' && row.item.kind === 'text' && drawsNothingYet(row.item) ? head : undefined;
               return (
-                <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} style={cell}>
+                <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} style={{ ...cell, minHeight }}>
                   {entry?.day ? renderRow(entry.day, entry.index) : null}
                   {entry ? renderRow(entry.row, entry.index) : newestEnd}
                 </div>
