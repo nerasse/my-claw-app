@@ -15,6 +15,12 @@ export function ThreadList({
   const offset = useRef(0);
   const lastViewport = useRef<number | undefined>(undefined);
   const [following, setFollowing] = useState(true);
+  // The fold hold, see `holdAnchor`: `autoscrollToTopThreshold` is the native form of the end's
+  // pin, and it answered an open by flowing the group up out from under the click. Off for a
+  // beat around the toggle, the list anchors the row the reader is looking at instead.
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [held, setHeld] = useState(false);
+  const trackEnd = following && !held;
   const [measure, setMeasure] = useState<{ viewport: number; content: number }>();
   const data = useMemo(() => [...rows].reverse(), [rows]);
   const renderItem = useCallback(({ item }: { item: ChatRow }) => renderRow(item), [renderRow]);
@@ -41,15 +47,20 @@ export function ThreadList({
       onAtNewest(true);
       list.current?.scrollToOffset({ offset: 0, animated: false });
     },
+    holdAnchor: () => {
+      setHeld(true);
+      if (holdTimer.current !== null) clearTimeout(holdTimer.current);
+      holdTimer.current = setTimeout(() => setHeld(false), 350);
+    },
   }), [onAtNewest]);
 
   const viewport = measure?.viewport;
   useLayoutEffect(() => {
-    if (viewport !== undefined && lastViewport.current !== undefined && viewport < lastViewport.current && following) {
+    if (viewport !== undefined && lastViewport.current !== undefined && viewport < lastViewport.current && trackEnd) {
       list.current?.scrollToOffset({ offset: 0, animated: false });
     }
     lastViewport.current = viewport;
-  }, [following, viewport]);
+  }, [trackEnd, viewport]);
 
   useEffect(() => {
     if (!page.hasMore || page.loading || page.failed || !measure) return;
@@ -66,7 +77,7 @@ export function ThreadList({
         scrollsChildToFocus={false}
         maintainVisibleContentPosition={{
           minIndexForVisible: 0,
-          ...(following ? { autoscrollToTopThreshold: FOLLOW_THRESHOLD } : {}),
+          ...(trackEnd ? { autoscrollToTopThreshold: FOLLOW_THRESHOLD } : {}),
         }}
         data={data}
         keyExtractor={rowKey}

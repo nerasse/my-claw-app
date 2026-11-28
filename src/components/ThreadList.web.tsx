@@ -31,6 +31,11 @@ export function ThreadList({
   const lastTop = useRef(0);
   const atNewest = useRef(true);
   const [ready, setReady] = useState(false);
+  // The fold hold, see `holdAnchor`. A ref keeps the timer across renders; the state is what the
+  // virtualizer's options read, so the re-render that flips `anchorTo` happens the moment the
+  // reader clicks.
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [anchored, setAnchored] = useState(true);
   const cells = useMemo(() => threadCells(rows), [rows]);
   const count = cells.length + (newestEnd ? 1 : 0);
   const getScrollElement = useCallback(() => scroller.current, []);
@@ -47,7 +52,10 @@ export function ThreadList({
     overscan: 8,
     paddingStart: space.sm + HISTORY_GUTTER,
     paddingEnd: space.md,
-    anchorTo: 'end',
+    // `start` while a fold holds the anchor: the end's pin is what answered an open by flowing
+    // the group up out from under the reader's click. The rest of the time the list hangs off its
+    // newest message, which is what following a streaming run is.
+    anchorTo: anchored ? 'end' : 'start',
     followOnAppend: true,
     scrollEndThreshold: AT_END_PX,
     directDomUpdates: true,
@@ -89,6 +97,11 @@ export function ThreadList({
       requestAnimationFrame(() => {
         virtualizer.scrollToEnd({ behavior: 'auto' });
       });
+    },
+    holdAnchor: () => {
+      setAnchored(false);
+      if (holdTimer.current !== null) clearTimeout(holdTimer.current);
+      holdTimer.current = setTimeout(() => setAnchored(true), 350);
     },
   }), [onAtNewest, virtualizer]);
 
