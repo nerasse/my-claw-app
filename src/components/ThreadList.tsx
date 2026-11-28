@@ -49,7 +49,10 @@ export function ThreadList({
     const heldRow = heldFold.current;
     if (heldRow !== null && heldRow.index === index) {
       const delta = height - heldRow.height;
-      heldFold.current = null;
+      // Re-baseline instead of letting go: the fold changes height more than once (the toggle's
+      // own layout animation, then the hydration swap), and every step moves the scroll or the
+      // header drifts up by the uncompensated steps. The hold timer is what lets go.
+      heldRow.height = height;
       if (delta !== 0) list.current?.scrollToOffset({ offset: offset.current + delta, animated: false });
     }
   }, []);

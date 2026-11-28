@@ -1215,6 +1215,19 @@ export function ChatScreen({
   // being open is what fetches now (`FoldedRunGroup`), so a group reopened by a redraw fills
   // itself instead of sitting on a skeleton.
   useLayoutEffect(() => setExpandedFolds(new Set()), [threadId]);
+  // The fold hold covers the click, not the network: re-arm it while an open block is still
+  // fetching its work, so the skeleton -> items swap lands inside the hold instead of shifting
+  // every row below the fold the reader is holding.
+  useEffect(() => {
+    for (let index = rows.length - 1; index >= 0; index--) {
+      const row = rows[index]!;
+      if (row.kind !== 'folded') continue;
+      if (!row.summaries.some(summary => summary.hydration === 'loading')) continue;
+      if (!isBlockOpen(row, index)) continue;
+      listRef.current?.holdAnchor(index);
+      break;
+    }
+  }, [rows, isBlockOpen]);
   // Stable per thread: the group asks for its work from an effect keyed on this, and a fresh
   // closure every render would re-run it on every store change for nothing.
   const openRun = useCallback((summaries: RunSummaryItem[]) => requestRunItems(threadId, summaries), [threadId]);
