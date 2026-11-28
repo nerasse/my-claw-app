@@ -100,3 +100,12 @@ test('a new newest window keeps the cursor of already loaded history', () => {
   expect(ids()).toEqual([older.id, held.id]);
   expect(chatStore.getPage(THREAD)).toMatchObject({ oldestId: older.id, nextBefore: 6, hasMore: true });
 });
+
+test('a page whose id cursor was not honoured is refused, not prepended', () => {
+  requestOlderHistory(THREAD);
+  expect(connection.send).toHaveBeenLastCalledWith(expect.stringContaining('beforeId'));
+  // The server fell back to the count cursor: the frame carries no beforeId.
+  receiveOlderHistory({ ...reply, beforeId: undefined });
+  expect(ids()).toEqual([held.id]);
+  expect(chatStore.getPage(THREAD)).toMatchObject({ loading: false, failed: true });
+});

@@ -63,7 +63,17 @@ export function requestOlderHistory(threadId: string, retry = false): void {
 export function receiveOlderHistory(frame: ChatHistoryFrame): void {
   const { threadId, beforeId, before, nextBefore, messages } = frame;
   const request = requestAtEdge(threadId);
-  if (!request || (beforeId !== undefined ? beforeId !== cursorId(request.page) : before !== request.page.nextBefore)) return;
+  if (!request) return;
+  const wantedId = cursorId(request.page);
+  if (beforeId !== undefined) {
+    if (beforeId !== wantedId) return;
+  } else if (wantedId !== undefined) {
+    // The ask named an entry id and the answer does not carry it: the server fell back to the
+    // count cursor, which on a grown session is stale and can overlap what is already held.
+    // Refuse the page (failed, retryable) instead of prepending it.
+    cancelOlderHistory(threadId, true);
+    return;
+  } else if (before !== request.page.nextBefore) return;
   const added = chatStore.prependHistory(threadId, messages);
   const hasMore = frame.hasMore === true && nextBefore !== undefined;
   if (hasMore && !added && nextBefore <= request.page.nextBefore) {
