@@ -1894,3 +1894,102 @@ describe('a replayed phase keeps how long it thought', () => {
     expect((chatStore.getItems(T)[0] as { reasoningMs?: number }).reasoningMs).toBeUndefined();
   });
 });
+
+/**
+ * One run, one row: the doors by which a run's header can arrive for work the thread already
+ * holds (2026-11-28).
+ *
+ * A page folds every finished run it carries, and it does so blind to what the client holds: a
+ * run cut by a page boundary folds into a header per page, and the page the reader walks back to
+ * re-mints the header of a range this thread has as items -- hydrated by an open fold, or folded
+ * by a window that re-cut the same work. The header is a second row for the same run, drawn
+ * collapsed beside the group the reader has open. Each door below drops it instead: the items
+ * are the truth, and they keep the fold key the reader's state rides on.
+ */
+describe('a header for work the thread already holds', () => {
+  const T = 'thread-held';
+  const at = (s: number): string => `2026-11-28T19:${String(s).padStart(2, '0')}:00.000Z`;
+  const runMeta = { id: 'runA', status: 'done' as const, startTs: at(1), endTs: at(59) };
+  const user = { id: 'u', role: 'user' as const, text: 'go', ts: at(0), attachments: [] };
+  const header = {
+    id: 'run-a1',
+    role: 'run' as const,
+    ts: at(1),
+    run: runMeta,
+    toolCount: 3,
+    firstTool: 'bash',
+    itemCount: 3,
+    lastId: 'a3',
+  };
+  const entry = (n: number) => ({
+    id: `a${n}`,
+    role: 'tool' as const,
+    name: 'bash',
+    args: { command: 'x' },
+    durationMs: 3,
+    ok: true,
+    output: 'ok',
+    truncated: false,
+    ts: at(n),
+    run: runMeta,
+  });
+
+  beforeEach(() => chatStore.clearThread(T));
+  afterEach(() => chatStore.clearThread(T));
+
+  test('an older page does not prepend the header of a hydrated range', () => {
+    chatStore.handleSyncResult(T, [user, header, { ...entry(4) }], 'h', 'l', false, undefined, undefined, true, 40);
+    chatStore.hydrateRun(T, 'run-a1', [entry(1), entry(2), entry(3)]);
+
+    // The reader walks back a page while the run streams: the server folds the same range into
+    // the same row id, and the page's copy would stand above the group it fetched.
+    chatStore.prependHistory(T, [header]);
+
+    const ids = chatStore.getItems(T).map(item => item.id);
+    expect(ids.filter(id => id === 'run-a1')).toHaveLength(0);
+    expect(ids).toContain('a1');
+  });
+
+  test('a window that re-folds a hydrated range converges back to one copy, same key', () => {
+    chatStore.handleSyncResult(T, [user, header, { ...entry(4) }], 'h', 'l', false, undefined, undefined, true, 40);
+    chatStore.hydrateRun(T, 'run-a1', [entry(1), entry(2), entry(3)]);
+
+    // A reconnect mid-stream: the fresh window carries the run folded again. The window is the
+    // truth over its range, so the hydrated items go -- but the header it re-mints carries the
+    // same row id, so the fold key the reader's open state rides on survives the replacement.
+    chatStore.handleSyncResult(T, [user, header, { ...entry(4) }], 'h2', 'l2', true, undefined, undefined, true, 40);
+    expect(chatStore.getItems(T).map(item => item.id)).toEqual(['u', 'run-a1', 'a4']);
+
+    // And the group that was open asks again through the key it kept: one copy, not the header
+    // beside the items it stands for.
+    chatStore.hydrateRun(T, 'run-a1', [entry(1), entry(2), entry(3)]);
+    const items = chatStore.getItems(T);
+    expect(items.map(item => item.id)).toEqual(['u', 'a1', 'a2', 'a3', 'a4']);
+    expect(items.some(item => item.kind === 'run')).toBe(false);
+  });
+
+  test('a hydration answer for a range held in full takes the row away rather than failing it', () => {
+    // The window carries the run folded; a later delta re-delivers the same range's entries loose
+    // (a server that re-cut its pages, or a replay after a cursor rewind): the items land beside
+    // the header that stands for them.
+    chatStore.handleSyncResult(T, [user, header], 'h', 'l', false, undefined, undefined, true, 40);
+    chatStore.handleSyncResult(T, [entry(1), entry(2), entry(3)], 'h2', 'l2', false);
+    expect(chatStore.getItems(T).map(item => item.id)).toEqual(['u', 'run-a1', 'a1', 'a2', 'a3']);
+
+    // The reader opens the header anyway: every id comes back known, and the answer used to
+    // leave the row standing beside the work claiming it failed. The row goes, the items stay.
+    chatStore.hydrateRun(T, 'run-a1', [entry(1), entry(2), entry(3)]);
+
+    const items = chatStore.getItems(T);
+    expect(items.map(item => item.id)).toEqual(['u', 'a1', 'a2', 'a3']);
+    expect(items.some(item => item.kind === 'run')).toBe(false);
+  });
+
+  test('a hydration answer for a range the branch no longer holds still says so', () => {
+    chatStore.handleSyncResult(T, [user, header], 'h', 'l', false, undefined, undefined, true, 40);
+    chatStore.hydrateRun(T, 'run-a1', []);
+
+    const row = chatStore.getItems(T).find(item => item.id === 'run-a1');
+    expect(row && row.kind === 'run' ? row.hydration : undefined).toBe('failed');
+  });
+});

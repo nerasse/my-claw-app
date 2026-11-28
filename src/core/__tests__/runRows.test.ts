@@ -1,4 +1,4 @@
-import { buildRows, foldKeyOf, isAgentMessage, isHoisted, isOwnerMessage, pinnedSends, withDaySeparators, type ChatRow } from '../runRows';
+import { buildRows, foldKeyOf, isAgentMessage, isHoisted, isOwnerMessage, pinnedSends, runBlocks, uniqueRowKeys, withDaySeparators, type ChatRow } from '../runRows';
 import type { ChatItem } from '../chat';
 
 /** A finished run's items, status, timeline. */
@@ -772,5 +772,127 @@ describe('withDaySeparators', () => {
 
   test('an empty thread gets no divider', () => {
     expect(withDaySeparators([])).toEqual([]);
+  });
+});
+
+/**
+ * One run, several rows: the block the reader reads as one thing (2026-11-28).
+ *
+ * A run's work reaches the screen through more than one door -- a header per page the paging cut
+ * it into, a range per hydration ask, a fold a reconnect left beside items the client already
+ * holds. The block gives those adjacent rows one open decision and one toggle, so the half that
+ * arrived second never stands beside the half the reader opened as its re-collapsed twin.
+ */
+describe('a run split across rows', () => {
+  /** The hydrated later half of a page-cut run: items stamped with the row that fetched them. */
+  const hydratedTail = (n: number, rowId: string): ChatItem =>
+    ({ ...tool(`t-${n}`, 'r1'), foldOf: rowId }) as ChatItem;
+
+  test('a page-cut run folded above its held items is one block, opened by either half', () => {
+    // The straddle: the older page folds run-e1 (the range above), the reader already holds
+    // run-e5's items open. Two rows, one run, adjacent -- one decision.
+    const rows = buildRows([
+      userText('u'),
+      folded('e1', 'r1', 4, 't-4'),
+      hydratedTail(5, 'run-e5'),
+      hydratedTail(6, 'run-e5'),
+      agentText('a', 'done', 'r1'),
+    ]);
+    expect(rows.map(labelOfRow)).toEqual(['u', 'f:r1:4', 'g:r1', 'a+foot']);
+
+    const blocks = runBlocks(rows);
+    const foldedIndex = rows.findIndex(row => row.kind === 'folded');
+    const groupIndex = rows.findIndex(row => row.kind === 'group');
+    const foldedBlock = blocks.get(foldedIndex);
+    const groupBlock = blocks.get(groupIndex);
+    expect(foldedBlock).toBe(groupBlock);
+    expect(foldedBlock?.keys).toContain('run-e1');
+    expect(foldedBlock?.keys).toContain('run-e5');
+  });
+
+  test('a row alone keeps its state to itself: no block is minted for one row', () => {
+    const rows = buildRows([userText('u'), folded('e1', 'r1')]);
+    expect(runBlocks(rows).size).toBe(0);
+  });
+
+  test('a message between the halves keeps them two runs of reading, not one block', () => {
+    const rows = buildRows([
+      userText('u'),
+      folded('e1', 'r1', 4, 't-4'),
+      userText('injected'),
+      hydratedTail(5, 'run-e5'),
+      agentText('a', 'done', 'r1'),
+    ]);
+    const blocks = runBlocks(rows);
+    // The injected turn is a real cut: each half is read on its own, exactly as the reader
+    // opened it (owner's rule, 2026-09-17).
+    expect(blocks.get(rows.findIndex(row => row.kind === 'folded'))).toBeUndefined();
+    expect(blocks.get(rows.findIndex(row => row.kind === 'group'))).toBeUndefined();
+  });
+
+  test('the run\'s live segment holds its block open, folded head included', () => {
+    // A reconnect mid-run: the head travelled folded, the tail is what the stream is writing.
+    // The reader is watching the run; its earlier work opens with it rather than standing
+    // above as a collapsed copy.
+    const rows = buildRows([
+      userText('u'),
+      folded('e1', 'r1', 4, 't-4'),
+      { ...tool('t-5', 'r1'), run: run('r1', 'running'), running: true } as ChatItem,
+      { ...tool('t-6', 'r1'), run: run('r1', 'running'), running: true } as ChatItem,
+    ]);
+    expect(rows.map(labelOfRow)).toEqual(['u', 'f:r1:4+foot', 'g:r1']);
+    const blocks = runBlocks(rows);
+    const foldedIndex = rows.findIndex(row => row.kind === 'folded');
+    const groupIndex = rows.findIndex(row => row.kind === 'group');
+    expect(blocks.get(foldedIndex)).toBe(blocks.get(groupIndex));
+    expect(blocks.get(groupIndex)?.live).toBe(true);
+  });
+
+  test('a range a hoisted row splits renders under two keys, not one key twice', () => {
+    const spawn = { ...tool('s1', 'r1'), name: 'spawn', args: { name: 'reviewer' } } as ChatItem;
+    const rows = buildRows([
+      userText('u'),
+      hydratedTail(1, 'run-a'),
+      spawn,
+      hydratedTail(2, 'run-a'),
+    ]);
+    expect(rows.map(labelOfRow)).toEqual(['u', 'g:r1', 's1', 'g:r1+foot']);
+    // Both halves are one fold's work; both read the same identity; the list key cannot exist
+    // twice, or React reconciles two cells against one fiber and the fold draws double.
+    const keys = [...uniqueRowKeys(rows).values()];
+    expect(keys).toContain('fold:run-a');
+    expect(keys).toContain('fold:run-a#2');
+  });
+
+  test('a thought split from its message keeps the key the reader opened', () => {
+    // Before the prose arrives, the phase is a bare thought: a group keyed by its own id.
+    const before = buildRows([
+      userText('u'),
+      agentText('m1', '', 'r1', { reasoning: 'weighing it', reasoningMs: 10 }),
+    ]);
+    const beforeGroup = before.find(row => row.kind === 'group');
+    expect(beforeGroup?.kind === 'group' ? foldKeyOf(beforeGroup) : '').toBe('m1');
+
+    // The prose arrives and `splitReasoning` moves the thought onto its own row: the group it
+    // forms keys by the message it was split from, so the fold the reader opened stays open.
+    const after = buildRows([
+      userText('u'),
+      {
+        kind: 'text',
+        id: 'm1~reasoning',
+        role: 'agent',
+        text: '',
+        attachments: [],
+        streaming: false,
+        ts: 5,
+        run: run('r1'),
+        reasoning: 'weighing it',
+        reasoningMs: 10,
+        reasoningOf: 'm1',
+      } as ChatItem,
+      agentText('m1', 'the answer', 'r1'),
+    ]);
+    const afterGroup = after.find(row => row.kind === 'group');
+    expect(afterGroup?.kind === 'group' ? foldKeyOf(afterGroup) : '').toBe('m1');
   });
 });

@@ -58,12 +58,120 @@ export type ChatRow =
  * prevent (docs/run-hydration.md). The server keys a summary on the first entry it stands for
  * (`run-<id>`), and the items it hands back carry `foldOf` with that same string, so both sides
  * of the swap read one fold.
+ *
+ * A group that grew carries more than one of those identities: a run cut by a page boundary folds
+ * into a header per page, the reader opens the merged row, and each range comes back stamped with
+ * the header that fetched it -- so the group that finally stands there was opened under the id of
+ * whichever range arrived first, not necessarily `items[0]`'s. `foldKeysOf` is the set the open
+ * state may ride on; this one stays the *primary* identity, because the row's React key and the
+ * folded row it swaps with read exactly one string.
  */
 export function foldKeyOf(row: Extract<ChatRow, { kind: 'group' | 'folded' }>): string {
   if (row.kind === 'folded') return row.summaries[0]?.id ?? row.run.id;
   const first = row.items[0];
-  const fetchedFor = first && first.kind !== 'run' ? first.foldOf : undefined;
-  return fetchedFor ?? first?.id ?? row.run.id;
+  if (!first) return row.run.id;
+  if (first.kind !== 'run') {
+    // A thought split from its message (`~reasoning`) keeps the message's id: the group it
+    // forms was keyed by the bubble it was, before the prose arrived and `splitReasoning` moved
+    // the thought onto its own row. Keyed by its own synthetic id, the split re-keyed the group
+    // under the reader and the fold they had just opened snapped shut (owner, 2026-11-28).
+    if (first.foldOf !== undefined) return first.foldOf;
+    if (first.kind === 'text' && first.reasoningOf !== undefined) return first.reasoningOf;
+    return first.id;
+  }
+  return row.run.id;
+}
+
+/**
+ * Every identity the open state of this row may have been set under.
+ *
+ * A merged folded row stands for several ranges, and a group grown by hydration or by a page
+ * arriving holds items several ranges fetched. The reader opened one of them; the row is open
+ * if any of them says so. Reading the primary key alone orphaned the state at every merge: the
+ * range that arrived second rendered as the group's twin, collapsed, beside the group the reader
+ * had just opened (owner, 2026-11-28: "l'item ouvert se retrouve dupliqué avec sa version
+ * refermée").
+ */
+export function foldKeysOf(row: Extract<ChatRow, { kind: 'group' | 'folded' }>): string[] {
+  if (row.kind === 'folded') {
+    const ids = row.summaries.map(summary => summary.id);
+    return ids.length > 0 ? ids : [row.run.id];
+  }
+  const keys = new Set<string>([foldKeyOf(row)]);
+  for (const item of row.items) {
+    if (item.kind !== 'run' && item.foldOf !== undefined) keys.add(item.foldOf);
+    if (item.kind === 'text' && item.reasoningOf !== undefined) keys.add(item.reasoningOf);
+  }
+  return [...keys];
+}
+
+/**
+ * The rows one run holds with no row between them: the block the reader reads as one thing.
+ *
+ * A run's work reaches the screen through more than one door -- a header per page the paging cut
+ * it into, a range per hydration ask, raw items a reconnect left beside a folded header -- and the
+ * reader opened none of those doors on purpose: they opened the run. The block is that intent:
+ * adjacent `group` and `folded` rows of one run share one open decision and one toggle, so the
+ * half that arrived second never stands beside the half they opened as its re-closed twin.
+ *
+ * Keyed by row index, each row pointing at the record of its block. Rows outside any block are
+ * absent: their open state is the reader's alone.
+ */
+export function runBlocks(rows: readonly ChatRow[]): Map<number, { keys: string[]; live: boolean }> {
+  const blocks = new Map<number, { keys: string[]; live: boolean }>();
+  let start = -1;
+  let keys: string[] = [];
+  let live = false;
+  let runId: string | undefined;
+  const close = (end: number): void => {
+    if (start < 0 || runId === undefined) return;
+    // One row is no block: its state is the fold key the reader toggled, nothing shared.
+    if (end - start > 1) {
+      const shared = { keys, live };
+      for (let at = start; at < end; at += 1) blocks.set(at, shared);
+    }
+    start = -1;
+    keys = [];
+    live = false;
+    runId = undefined;
+  };
+  rows.forEach((row, index) => {
+    if (row.kind === 'group' || row.kind === 'folded') {
+      if (runId !== undefined && row.run.id !== runId) close(index);
+      if (runId === undefined) {
+        start = index;
+        runId = row.run.id;
+      }
+      keys = [...new Set([...keys, ...foldKeysOf(row)])];
+      if (row.kind === 'group' && row.live) live = true;
+      return;
+    }
+    close(index);
+  });
+  close(rows.length);
+  return blocks;
+}
+
+/**
+ * The React key of each row, unique even when one fold renders as several rows.
+ *
+ * A range the reader hydrated can be cut by a hoisted bubble (a sub-agent door, an injected turn):
+ * both halves are the fold's own work and both read the same identity -- and a list key that
+ * exists twice makes React reconcile two cells against one fiber, which is how the same fold
+ * came to be drawn twice, one copy drifting at a stale offset (2026-11-28). The fold key stays
+ * the identity; a positional suffix separates the second row that shares it.
+ */
+export function uniqueRowKeys(rows: readonly ChatRow[]): Map<ChatRow, string> {
+  const keys = new Map<ChatRow, string>();
+  const seen = new Map<string, number>();
+  for (const row of rows) {
+    if (row.kind !== 'group' && row.kind !== 'folded') continue;
+    const fold = `fold:${foldKeyOf(row)}`;
+    const nth = seen.get(fold) ?? 0;
+    seen.set(fold, nth + 1);
+    keys.set(row, nth === 0 ? fold : `${fold}#${nth + 1}`);
+  }
+  return keys;
 }
 
 /**

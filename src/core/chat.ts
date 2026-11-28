@@ -925,7 +925,7 @@ class ChatStoreImpl {
     const rowAt = new Map<string, RunSummaryItem>();
     const swallowed = new Set<string>();
     let freed = 0;
-    for (const { row, itemIds } of memo.values()) {
+    for (const [, { row, itemIds }] of memo) {
       const first = itemIds[0];
       // A range whose head was already dropped cannot be folded back: the row would have nowhere
       // to stand, and swallowing the tail would delete it outright.
@@ -945,7 +945,13 @@ class ChatStoreImpl {
       if (swallowed.has(item.id)) continue;
       out.push(item);
     }
-    for (const id of rowAt.keys()) memo.delete(`run-${id}`);
+    // The memo entry the fold consumed, by the key it is stored under: reconstructing the key from
+    // the range's first item id (`run-${id}`) assumed the server suffixed the same id it folded
+    // from, which a tool card first item (`t-<callId>`) already broke -- the entry then leaked and
+    // the two cleanups disagreed about what the memo holds.
+    for (const [rowId, { itemIds }] of memo) {
+      if (rowAt.has(itemIds[0] ?? '')) memo.delete(rowId);
+    }
     return out;
   }
 
@@ -1534,7 +1540,13 @@ class ChatStoreImpl {
   private appendSyncEntries(threadId: string, entries: HistoryEntry[]): void {
     if (entries.length === 0) return;
     const existing = this.threads.get(threadId) ?? EMPTY_ITEMS;
-    const incoming = this.itemsOfWithSpawnReconcile(threadId, entries);
+    // A delta never folds on the server this app speaks to, and the protocol still allows a
+    // folded header to travel in one: a row whose range this thread already hydrated is the
+    // twin of the group it stands for, whatever door it came through.
+    const held = this.hydrated.get(threadId);
+    const incoming = this.itemsOfWithSpawnReconcile(threadId, entries).filter(
+      item => !(item.kind === 'run' && held?.has(item.id)),
+    );
     const byId = new Map(incoming.map(item => [item.id, item]));
 
     // An id the thread already holds is **patched where it sits**, never moved. Dropping it and
@@ -1616,7 +1628,12 @@ class ChatStoreImpl {
     if (entries.length === 0) return false;
     const existing = this.threads.get(threadId) ?? EMPTY_ITEMS;
     const known = new Set(existing.map(item => item.id));
-    const older = itemsOf(entries).filter(item => !known.has(item.id));
+    // A header for a range this thread already hydrated: the work is held, and the page's copy
+    // would stand above it as a second row for the same run (owner, 2026-11-28).
+    const held = this.hydrated.get(threadId);
+    const older = itemsOf(entries).filter(
+      item => !known.has(item.id) && !(item.kind === 'run' && held?.has(item.id)),
+    );
     if (older.length === 0) return false;
     this.threads.set(threadId, this.trimToCap(threadId, [...older, ...existing]));
     this.pageCursorFollows(threadId);
@@ -1641,10 +1658,19 @@ class ChatStoreImpl {
     known.delete(rowId);
     // `foldOf` names the row these items replace: the group that takes its place reads it as its
     // own key, so the state the reader set on the row survives the swap.
-    const items = itemsOf(entries)
-      .filter(item => !known.has(item.id))
-      .map(item => ({ ...item, foldOf: rowId }));
+    const incoming = itemsOf(entries);
+    const items = incoming.filter(item => !known.has(item.id)).map(item => ({ ...item, foldOf: rowId }));
     if (items.length === 0) {
+      // A range the thread already holds in full is not a failure: the items stand for the row
+      // (a page re-delivered a run this client streamed live, a re-cut window named a range it
+      // had already fetched), and the row would stand beside them claiming the same work -- the
+      // open group and its re-collapsed twin (owner, 2026-11-28). The row goes, the items stay.
+      if (incoming.length > 0) {
+        this.threads.set(threadId, [...existing.slice(0, at), ...existing.slice(at + 1)]);
+        this.pageCursorFollows(threadId);
+        this.emit();
+        return;
+      }
       // Nothing to show and nothing to blame: the row would sit there claiming work that never
       // arrives, so it says it failed rather than spinning for good.
       this.setRunHydration(threadId, rowId, 'failed');

@@ -18,7 +18,7 @@ import { Composer } from '../components/Composer';
 import { ActionSheet } from '../components/ActionSheet';
 import type { MediaItem } from '../components/MediaCarousel';
 import { chatStore, isSubAgentTool, useActiveRun, useChatItems, useCompacting, useHistoryPage, useStopping, type ChatItem, type RunInfo, type RunSummaryItem, type TextItem } from '../core/chat';
-import { buildRows, compactionRuleBefore, continueTarget, foldKeyOf, pinnedSends, withDaySeparators, type ChatRow } from '../core/runRows';
+import { buildRows, compactionRuleBefore, continueTarget, foldKeyOf, foldKeysOf, pinnedSends, runBlocks, uniqueRowKeys, withDaySeparators, type ChatRow } from '../core/runRows';
 import { isSubAgentReturn, isCronDelivery } from '../core/subagentReturn';
 import { newerLine, olderLine, recallLines, recallsDraft } from '../core/recall';
 import { historyPillVisible } from '../core/historyPill';
@@ -1030,7 +1030,6 @@ export function ChatScreen({
     () => withDaySeparators(pinnedSends(buildRows(items, ruleBefore))),
     [items, ruleBefore],
   );
-
   /**
    * Which folds the reader has opened, by fold key.
    *
@@ -1041,8 +1040,71 @@ export function ChatScreen({
    * component meant the group they just opened snapped shut the moment it filled. `foldKeyOf` is
    * the identity that survives that swap -- the server keys a summary on the first entry it
    * stands for, and the items it hands back carry the same string.
+   *
+   * This screen is not remounted when the reader changes thread, so the set has to be emptied by
+   * hand below: a group is folded again every time a thread is opened, and holding fold keys of
+   * threads nobody is reading is a leak.
    */
   const [expandedFolds, setExpandedFolds] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * The open state of a run's contiguous rows, decided once for the block they form.
+   *
+   * Rows of one run arrive from more directions than the reader opens them: a page cut folds a
+   * run into a header per page, hydration fills one range at a time, a reconnect folds what the
+   * screen still holds raw. Two adjacent rows of the same run are therefore one thing the reader
+   * is reading, and the state they set on it must not depend on which half they happened to
+   * click: reading the key of the clicked row alone, the half that arrived second kept its own
+   * collapsed key and stood beside the open group as its re-closed twin (owner, 2026-11-28:
+   * "l'item ouvert se retrouve dupliqué avec sa version refermée").
+   *
+   * So the rows a run holds with no hoisted bubble between them share one decision: open when
+   * any of their keys is open or one of them is the run's live segment. The toggle flips the
+   * whole block's keys at once, and the block's identity map (`blockKeys`) carries every key a
+   * row may have been opened under -- `foldKeysOf`, the merge of every range that formed it.
+   */
+  const blocks = useMemo(() => runBlocks(rows), [rows]);
+  // The React key of a row, unique even when one range renders as two groups (a hoisted row cuts
+  // it): the fold key stays the identity, a positional suffix disambiguates the second half.
+  const rowKeys = useMemo(() => uniqueRowKeys(rows), [rows]);
+  // Looked up rather than searched for: the list renders a window of rows on every store change,
+  // and an `indexOf` per row made that walk the whole thread each time.
+  const rowIndex = useMemo(() => new Map(rows.map((row, index) => [row, index])), [rows]);
+  const isBlockOpen = useCallback(
+    (row: ChatRow, index: number): boolean => {
+      const fold = row as Extract<ChatRow, { kind: 'group' | 'folded' }>;
+      const block = blocks.get(index);
+      // A row outside any block still grew from ranges with identities of their own: the state
+      // may ride on any of them, not only the primary key the row is listed under.
+      const opened = (keys: string[]): boolean => keys.some(key => expandedFolds.has(key));
+      if (block === undefined) return opened(foldKeysOf(fold));
+      // The block is one thing the reader is reading: the run's live segment holds it open, and
+      // so does any of the identities its rows were opened under.
+      return block.live || opened(block.keys);
+    },
+    [blocks, expandedFolds],
+  );
+  const toggleFold = useCallback(
+    (index: number) => {
+      const row = rows[index];
+      if (!row || (row.kind !== 'group' && row.kind !== 'folded')) return;
+      const block = blocks.get(index);
+      const keys = block ? block.keys : foldKeysOf(row);
+      setExpandedFolds(current => {
+        const next = new Set(current);
+        // One click, one decision: opening any row of the block opens every row of it, and
+        // closing it closes the whole run's work the reader was reading -- the block is one
+        // thing, however many rows the paging split it into.
+        const opening = keys.some(key => !next.has(key));
+        for (const key of keys) {
+          if (opening) next.add(key);
+          else next.delete(key);
+        }
+        return next;
+      });
+    },
+    [blocks, rows],
+  );
+
   // This screen is not remounted when the reader changes thread, so the set has to be emptied by
   // hand: a group is folded again every time a thread is opened, and holding fold keys of threads
   // nobody is reading is a leak. It is no longer what keeps an empty group from being drawn --
@@ -1052,13 +1114,6 @@ export function ChatScreen({
   // Stable per thread: the group asks for its work from an effect keyed on this, and a fresh
   // closure every render would re-run it on every store change for nothing.
   const openRun = useCallback((summaries: RunSummaryItem[]) => requestRunItems(threadId, summaries), [threadId]);
-  const toggleFold = useCallback((key: string) => {
-    setExpandedFolds(current => {
-      const next = new Set(current);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-  }, []);
 
   /**
    * The field of a question card that holds focus, and whether its reveal has been measured yet.
@@ -1319,7 +1374,7 @@ export function ChatScreen({
   );
 
   const renderRowContent = useCallback(
-    (row: ChatRow) => {
+    (row: ChatRow, index: number) => {
       // The live compaction rule, a row of its own: drawing it inside a cell put it on the wrong
       // side of the bubble it belongs to, because an inverted cell lays its children out in
       // `column-reverse` under a scaleY flip (docs/compaction-indicator.md).
@@ -1349,10 +1404,10 @@ export function ChatScreen({
           <FoldedRunGroup
             run={row.run}
             summaries={row.summaries}
-            open={expandedFolds.has(foldKeyOf(row))}
+            open={isBlockOpen(row, index)}
             thoughts={row.thoughts}
             foot={row.foot}
-            onToggle={() => toggleFold(foldKeyOf(row))}
+            onToggle={() => toggleFold(index)}
             onOpen={openRun}
             renderItem={renderGroupChild}
           />
@@ -1367,14 +1422,14 @@ export function ChatScreen({
           // agrees a run is actually in flight: an item whose status lags a closed cycle must not
           // leave a spinner running for good.
           live={row.live === true && activeRun}
-          open={expandedFolds.has(foldKeyOf(row))}
+          open={isBlockOpen(row, index)}
           foot={row.foot}
-          onToggle={() => toggleFold(foldKeyOf(row))}
+          onToggle={() => toggleFold(index)}
           renderItem={renderGroupChild}
         />
       );
     },
-    [grouped, itemIndexById, renderItemContent, renderGroupChild, expandedFolds, toggleFold, openRun, compacting, stopping, activeRun],
+    [grouped, itemIndexById, renderItemContent, renderGroupChild, isBlockOpen, toggleFold, openRun, compacting, stopping, activeRun],
   );
 
   /**
@@ -1384,14 +1439,15 @@ export function ChatScreen({
    */
   const renderRow = useCallback(
     (row: ChatRow) => {
-      const key = keyOfRow(row);
+      const index = rowIndex.get(row) ?? -1;
+      const key = rowKeys.get(row) ?? keyOfRow(row);
       return (
         <RowBoundary itemId={key}>
-          {renderRowContent(row)}
+          {renderRowContent(row, index)}
         </RowBoundary>
       );
     },
-    [renderRowContent],
+    [renderRowContent, rowIndex, rowKeys],
   );
 
   const contentStyle = useMemo(() => [
@@ -1652,7 +1708,7 @@ export function ChatScreen({
                 key={threadId}
                 ref={listRef}
                 rows={rows}
-                rowKey={keyOfRow}
+                rowKey={row => rowKeys.get(row) ?? keyOfRow(row)}
                 renderRow={renderRow}
                 contentStyle={contentStyle}
                 olderEnd={olderEnd}
