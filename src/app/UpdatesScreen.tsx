@@ -99,14 +99,22 @@ export function UpdatesScreen({
               accessibilityHint={`the server follows ${serverChannel.channel}`}
             >
               <Text style={[styles.buttonText, styles.buttonGhostText]}>
-                channel · {serverChannel.channel === 'nightly' ? 'nightly' : 'stable'}
+                {serverChannel.busy
+                  ? 'switching…'
+                  : `channel · ${serverChannel.channel === 'nightly' ? 'nightly' : 'stable'}`}
               </Text>
             </Pressable>
             {serverChannel.error ? (
               <Text style={styles.hint} numberOfLines={3}>
                 {serverChannel.error}
               </Text>
-            ) : null}
+            ) : (
+              <Text style={styles.hint} numberOfLines={3}>
+                {serverChannel.channel === 'nightly'
+                  ? 'builds of main · the timer applies the newest one when no run is active, or tap Update server now'
+                  : 'tagged releases only'}
+              </Text>
+            )}
           </>
         ) : null}
       </Section>

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { UpdateChannelResultFrame } from './protocol';
+import { overlayStore } from './overlay';
 
 type Listener = () => void;
 
@@ -38,6 +39,16 @@ class UpdateChannelStoreImpl {
   }
 
   replace(frame: UpdateChannelResultFrame): void {
+    // A change, not a first answer: every window gets the broadcast, and a switch that lands
+    // in silence looks like a button that did nothing (owner, 2026-11-29). The notice is the
+    // one feedback that survives leaving the page.
+    if (this.state.channel !== null && this.state.channel !== frame.channel) {
+      overlayStore.notify(
+        frame.channel === 'nightly'
+          ? 'the server follows nightly now · the timer applies it when no run is active'
+          : 'the server follows stable again',
+      );
+    }
     this.set({ channel: frame.channel, error: null, busy: false });
   }
 
@@ -47,6 +58,11 @@ class UpdateChannelStoreImpl {
 
   sending(): void {
     this.set({ busy: true, error: null });
+  }
+
+  /** A test hook: the store holds module state and must not leak across files. */
+  reset(): void {
+    this.set({ channel: null, error: null, busy: false });
   }
 }
 
