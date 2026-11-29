@@ -94,8 +94,8 @@ android {
         // build a phone can see, so a nightly installs over a stable and the next stable over
         // every nightly) and the versionName on nightlies (`<base>-nightly.<count>`). The
         // literals are the fallback of a local build, which never installs over a CI build anyway.
-        versionCode project.hasProperty('versionCode') ? project.property('versionCode').toInteger() : 431
-        versionName project.hasProperty('versionName') ?: "0.6.253"
+        versionCode project.findProperty('versionCode')?.toInteger() ?: 431
+        versionName project.findProperty('versionName') ?: "0.6.253"
     }
     // Debug only. The release key is never here: a keystore Gradle can read is a keystore the
     // repository can leak, and this one shipped every release signed with the React Native
