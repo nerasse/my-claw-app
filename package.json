@@ -1,6 +1,6 @@
 {
   "name": "MyClawApp",
-  "version": "0.6.253",
+  "version": "0.6.254",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
