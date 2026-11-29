@@ -900,6 +900,9 @@ describe('paging back through a long conversation', () => {
           type: 'chat.history',
           threadId: THREAD,
           before: 3,
+          // The ask named h-0 as its cursor: an answer that does not carry it back was computed
+          // from the count cursor and is refused, so an honoured page echoes it.
+          beforeId: 'h-0',
           hasMore: false,
           nextBefore: 4,
           messages: [{ id: 'older-1', role: 'user', text: 'la toute premiere question', ts: '2025-12-31T23:00:00.000Z' }],
