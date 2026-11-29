@@ -1290,6 +1290,17 @@ export function AppShell(): React.JSX.Element {
     setAutoFocusHero(false);
   }, []);
 
+  /**
+   * The connection badge opens where the connection lives: the Servers page, not the settings
+   * root. A degraded link is the one moment the owner clicks it, and "Settings → Servers" by
+   * hand is a detour between seeing "offline" and the page that explains it.
+   */
+  const openServers = useCallback(() => {
+    setSettingsPage('servers');
+    rightPane.show('settings');
+    setAutoFocusHero(false);
+  }, []);
+
   /** From the drawer footer: the gear jumps to Settings, so the drawer goes away first.
    * The sheet used to do the same for its Settings row; the direct button must too, or the
    * back key would close the drawer before leaving the settings stack.
@@ -4445,7 +4456,7 @@ export function AppShell(): React.JSX.Element {
             hint={hint}
             autoFocusHero={autoFocusHero}
             onOpenDrawer={() => setDrawerOpen(true)}
-            onStatusPress={openSettings}
+            onStatusPress={openServers}
             onSend={sendChat}
             subagentCount={subagentCount}
             onAgentsPress={openAgentsDoor}
