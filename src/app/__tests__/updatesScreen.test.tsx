@@ -13,6 +13,17 @@ import type { UpdateChannelChoice } from '../../core/prefs';
 import type { UpdatePhase } from '../../core/serverUpdate';
 
 jest.mock('../../core/appUpdateRuntime', () => ({ appUpdateSupported: true }));
+jest.mock('../../core/connection', () => ({ connection: { send: jest.fn(() => Promise.resolve(true)) } }));
+
+import { connection } from '../../core/connection';
+import { updateChannelStore } from '../../core/updateChannel';
+
+let send: jest.Mock;
+beforeEach(() => {
+  send = (connection.send as unknown as jest.Mock);
+  send.mockClear();
+  updateChannelStore.replace({ type: 'update.channel.result', channel: 'stable' });
+});
 
 function texts(tree: ReactTestRenderer.ReactTestRenderer): string[] {
   return tree.root.findAllByType(Text).map(node => [node.props.children].flat().join(''));
@@ -95,6 +106,42 @@ describe('UpdatesScreen', () => {
       nightly[0]!.props.onPress();
     });
     expect(onUpdateChannelChange).toHaveBeenCalledWith('nightly');
+  });
+
+  it('hides the server channel section until the server has answered', () => {
+    updateChannelStore.replace({ type: 'update.channel.result', channel: 'stable' });
+    const tree = render({ appUpdatePhase: { kind: 'uptodate', version: '0.6.253' } });
+    expect(byLabel(tree, 'Server update channel').length).toBe(1);
+    expect(texts(tree).join('|')).toContain('channel · stable');
+  });
+
+  it('switches the server channel through the picker and the confirmation', () => {
+    const tree = render({ appUpdatePhase: { kind: 'uptodate', version: '0.6.253' } });
+    ReactTestRenderer.act(() => {
+      byLabel(tree, 'Server update channel')[0]!.props.onPress();
+    });
+    const nightly = byLabel(tree, 'Nightly');
+    expect(nightly.length).toBe(1);
+    ReactTestRenderer.act(() => {
+      nightly[0]!.props.onPress();
+    });
+    // The confirmation sheet says what the switch does before anything is sent (the mount
+    // read is a different frame).
+    expect(send.mock.calls.some(c => c[0].includes('update.channel.set'))).toBe(false);
+    const confirm = tree.root.findAll(
+      node => node.props?.accessibilityRole === 'button' && typeof node.props?.onPress === 'function',
+    );
+    const switchRow = confirm.find(node => {
+      const label = node.props.accessibilityLabel ?? node.props.children;
+      return typeof label === 'string' && label.includes('Switch to nightly');
+    });
+    expect(switchRow).toBeDefined();
+    ReactTestRenderer.act(() => {
+      switchRow!.props.onPress();
+    });
+    const set = send.mock.calls.find(c => c[0].includes('update.channel.set'));
+    expect(set).toBeDefined();
+    expect(set![0]).toContain('"channel":"nightly"');
   });
 
   it('a device on nightly says what it follows', () => {

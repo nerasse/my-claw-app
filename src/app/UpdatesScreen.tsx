@@ -1,10 +1,14 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { updateBusy, updateHint, updateLabel, type UpdatePhase } from '../core/serverUpdate';
 import { appUpdateHint, appUpdateLabel, type AppUpdatePhase } from '../core/appUpdate';
 import { appUpdateSupported } from '../core/appUpdateRuntime';
+import { ActionSheet } from '../components/ActionSheet';
 import { Section, SettingsPageFrame, useSettingsStyles } from './settingsParts';
 import { UPDATE_CHANNEL_CHOICES, type UpdateChannelChoice } from '../core/prefs';
+import { connection } from '../core/connection';
+import { encodeUpdateChannelGet, encodeUpdateChannelSet } from '../core/protocol';
+import { updateChannelStore, useUpdateChannel } from '../core/updateChannel';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 
 /**
@@ -54,6 +58,13 @@ export function UpdatesScreen({
 }): React.JSX.Element {
   const styles = useSettingsStyles();
   const own = useThemedStyles(localStyles);
+  /** The server's channel, read once the page opens; an old server answers nothing. */
+  const serverChannel = useUpdateChannel();
+  useEffect(() => {
+    connection.send(encodeUpdateChannelGet()).catch(() => {});
+  }, []);
+  const [channelSheet, setChannelSheet] = useState(false);
+  const [confirmingChannel, setConfirmingChannel] = useState<'stable' | 'nightly' | null>(null);
   const busyUpdating = updateBusy(updatePhase);
   const appUpdating =
     appUpdatePhase.kind === 'downloading' || appUpdatePhase.kind === 'installing' || appUpdatePhase.kind === 'checking';
@@ -76,6 +87,27 @@ export function UpdatesScreen({
           <Text style={styles.hint} numberOfLines={3}>
             {updatePhase.detail}
           </Text>
+        ) : null}
+        {serverChannel.channel !== null ? (
+          <>
+            <Pressable
+              style={[styles.button, styles.buttonGhost, serverChannel.busy && styles.buttonOff]}
+              disabled={serverChannel.busy}
+              onPress={() => setChannelSheet(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Server update channel"
+              accessibilityHint={`the server follows ${serverChannel.channel}`}
+            >
+              <Text style={[styles.buttonText, styles.buttonGhostText]}>
+                channel · {serverChannel.channel === 'nightly' ? 'nightly' : 'stable'}
+              </Text>
+            </Pressable>
+            {serverChannel.error ? (
+              <Text style={styles.hint} numberOfLines={3}>
+                {serverChannel.error}
+              </Text>
+            ) : null}
+          </>
         ) : null}
       </Section>
 
@@ -168,6 +200,56 @@ export function UpdatesScreen({
                 : 'tagged releases only'}
           </Text>
         </Section>
+      ) : null}
+      {channelSheet && serverChannel.channel !== null ? (
+        <ActionSheet
+          preview="What the whole install follows: the server, the web bundle, the APK offered to every device that follows the server."
+          onClose={() => setChannelSheet(false)}
+          options={[
+            {
+              key: 'stable',
+              label: 'Stable',
+              hint: 'tagged releases only',
+              selected: serverChannel.channel === 'stable',
+              onPress: () => {
+                setChannelSheet(false);
+                if (serverChannel.channel !== 'stable') setConfirmingChannel('stable');
+              },
+            },
+            {
+              key: 'nightly',
+              label: 'Nightly',
+              hint: 'every push to main, prereleases',
+              selected: serverChannel.channel === 'nightly',
+              onPress: () => {
+                setChannelSheet(false);
+                if (serverChannel.channel !== 'nightly') setConfirmingChannel('nightly');
+              },
+            },
+          ]}
+        />
+      ) : null}
+      {confirmingChannel ? (
+        <ActionSheet
+          preview={
+            confirmingChannel === 'nightly'
+              ? 'Switch the server to nightly? The timer installs prerelease builds of main within its window, the web bundle follows, and every device that follows the server is offered the matching APK.'
+              : 'Back to stable? Only tagged releases again; the next one takes over from whatever nightly is running.'
+          }
+          onClose={() => setConfirmingChannel(null)}
+          options={[
+            {
+              label:
+                confirmingChannel === 'nightly' ? 'Switch to nightly' : 'Switch to stable',
+              danger: confirmingChannel === 'nightly',
+              onPress: () => {
+                updateChannelStore.sending();
+                connection.send(encodeUpdateChannelSet(confirmingChannel)).catch(() => {});
+                setConfirmingChannel(null);
+              },
+            },
+          ]}
+        />
       ) : null}
     </SettingsPageFrame>
   );

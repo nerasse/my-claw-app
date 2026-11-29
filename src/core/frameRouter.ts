@@ -27,6 +27,7 @@ import { statusStore } from './status';
 import { quotaRetryStore, quotaRedeemStore, quotaStore } from './quota';
 import { statsStore } from './stats';
 import { servicesStore } from './services';
+import { updateChannelStore } from './updateChannel';
 import { accountsStore } from './accounts';
 import { fsStore } from './fsStore';
 import { locationPreview } from './locationPreview';
@@ -655,6 +656,9 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
       // Nothing shows it any more: speech-to-text is chosen on the Services page, from the
       // services frame, which already said the same thing (2026-10-04).
       break;
+    case 'update.channel.result':
+      updateChannelStore.replace(frame);
+      break;
     case 'services.result':
       servicesStore.replace(frame);
       break;
@@ -1004,6 +1008,8 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
         setBrowserError(refusal);
       } else if (frame.scope === 'services') {
         servicesStore.fail(refusal);
+      } else if (frame.scope === 'update') {
+        updateChannelStore.fail(refusal);
       } else if (frame.scope === 'accounts') {
         accountsStore.fail(refusal);
       } else if (frame.scope === 'status') {

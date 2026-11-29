@@ -1203,6 +1203,12 @@ export interface VoiceModeResultFrame {
   cloudAvailable: boolean;
 }
 
+export interface UpdateChannelResultFrame {
+  type: 'update.channel.result';
+  /** What the install follows now; the answer to both the read and the write. */
+  channel: 'stable' | 'nightly';
+}
+
 export interface UiPrefsResultFrame {
   type: 'uiPrefs.result';
   /** Keep tool cards expanded after their run settles (default false -> folded). */
@@ -2813,6 +2819,8 @@ export type ErrorScope =
   // here, so those refusals fell through to the generic branch and were drawn as an agent message
   // in whatever conversation happened to be open.
   | 'subagents'
+  // update.channel.*: the Settings page's channel flip refused (no controller, a write that failed).
+  | 'update'
   | 'providers'
   | 'browser';
 
@@ -3218,6 +3226,7 @@ export type ServerFrame =
   | DiagReportResultFrame
   | LogsTailResultFrame
   | VoiceModeResultFrame
+  | UpdateChannelResultFrame
   | ServicesResultFrame
   | AccountsResultFrame
   | UiPrefsResultFrame
@@ -3366,6 +3375,7 @@ const FRAME_TYPES: Record<ServerFrame['type'], true> = objectOf([
   'diag.report.result',
   'logs.tail.result',
   'voice.mode.result',
+  'update.channel.result',
   'services.result',
   'accounts.result',
   'uiPrefs.result',
@@ -3540,6 +3550,14 @@ export function encodeSessionRename(threadId: string, title: string): string {
 
 export function encodeSessionWorkspaceSet(threadId: string, workspace: string): string {
   return JSON.stringify({ type: 'session.workspace.set', threadId, workspace });
+}
+
+export function encodeUpdateChannelGet(): string {
+  return JSON.stringify({ type: 'update.channel.get' });
+}
+
+export function encodeUpdateChannelSet(channel: 'stable' | 'nightly'): string {
+  return JSON.stringify({ type: 'update.channel.set', channel });
 }
 
 export function encodeServicesGet(): string {
