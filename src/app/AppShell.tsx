@@ -773,6 +773,16 @@ export function AppShell(): React.JSX.Element {
     apply();
     return prefs.subscribe(apply);
   }, []);
+  /** The channel this device checks; `default` (the vast majority) follows the server's. */
+  const [updateChannel, setUpdateChannel] = useState(prefs.get().updateChannel);
+  useEffect(() => {
+    const apply = () => setUpdateChannel(prefs.get().updateChannel);
+    apply();
+    return prefs.subscribe(apply);
+  }, []);
+  /** `undefined` is the whole point of `default`: the request carries no channel, the server picks. */
+  const channelOverride =
+    updateChannel === 'stable' || updateChannel === 'nightly' ? updateChannel : undefined;
   /** Thread typography scale from the settings bag; a change repaints the chat live. */
   const [chatFontScale, setChatFontScale] = useState(prefs.get().chatFontScale);
   useEffect(() => {
@@ -2827,7 +2837,7 @@ export function AppShell(): React.JSX.Element {
       appUpdateAttemptRef.current = attempt;
       setAppUpdatePhase({ kind: 'downloading', version, apkSize, progress: 0 });
       try {
-        await appUpdateRuntime.download(mediaBase, deviceInfo, `app-update-${version}`, version, apkSize);
+        await appUpdateRuntime.download(mediaBase, deviceInfo, `app-update-${version}`, version, apkSize, channelOverride);
         if (appUpdateAttemptRef.current !== attempt) return;
         if (thenInstall) {
           await installAppUpdate(version);
@@ -2844,7 +2854,7 @@ export function AppShell(): React.JSX.Element {
         setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'failed', message, staged: false }));
       }
     },
-    [mediaBase, deviceInfo, installAppUpdate],
+    [mediaBase, deviceInfo, installAppUpdate, channelOverride],
   );
 
   /** The stuck-download escape: abandon the transfer, drop the partial file, start over. */
@@ -2881,7 +2891,7 @@ export function AppShell(): React.JSX.Element {
       // Nothing staged: find out what the server has, then fetch it.
       setAppUpdatePhase({ kind: 'checking' });
       (async () => {
-        const result = await appUpdateRuntime.check(mediaBase, deviceInfo);
+        const result = await appUpdateRuntime.check(mediaBase, deviceInfo, channelOverride);
         const next = reduceAppUpdate({ kind: 'idle' }, { type: 'checked', result, current: appVersion ?? '' });
         if (next.kind === 'available') await downloadAppUpdate(next.version, next.apkSize, true);
         else setAppUpdatePhase(next);
@@ -2897,7 +2907,7 @@ export function AppShell(): React.JSX.Element {
         setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'checked', result, current }));
       })
       .catch(() => {});
-  }, [mediaBase, deviceInfo, appVersion, downloadAppUpdate, installAppUpdate]);
+  }, [mediaBase, deviceInfo, appVersion, channelOverride, downloadAppUpdate, installAppUpdate]);
 
   const openAppUpdateInstallSettings = useCallback(() => {
     appUpdateRuntime.openInstallSettings();
@@ -2978,7 +2988,7 @@ export function AppShell(): React.JSX.Element {
     };
 
     const check = async () => {
-      const result = await appUpdateRuntime.check(mediaBase, deviceInfo);
+      const result = await appUpdateRuntime.check(mediaBase, deviceInfo, channelOverride);
       if (cancelled) return;
       // A check that cannot reach the relay is not worth an error card at every boot: retry
       // quietly with backoff, and only surface something once the relay answered. The manual
@@ -3030,7 +3040,7 @@ export function AppShell(): React.JSX.Element {
       clearInterval(timer);
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [status.state, mediaBase, deviceInfo, appVersion, updateOnMobileData]);
+  }, [status.state, mediaBase, deviceInfo, appVersion, updateOnMobileData, channelOverride]);
 
   // The install outcome listener lives outside the connection gate: the answer can arrive right
   // after a cold start, while the socket is still reconnecting, and dropping it would strand the
@@ -4811,6 +4821,11 @@ export function AppShell(): React.JSX.Element {
                 onUpdateOnMobileDataChange={value => {
                   prefs.set('updateOnMobileData', value);
                   setUpdateOnMobileData(value);
+                }}
+                updateChannel={updateChannel}
+                onUpdateChannelChange={value => {
+                  prefs.set('updateChannel', value);
+                  setUpdateChannel(value);
                 }}
                 onUpdateServer={runServerUpdate}
                 onAppUpdate={runAppUpdate}

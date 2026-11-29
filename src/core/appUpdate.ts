@@ -12,6 +12,8 @@ export interface AppUpdateCheckResult {
   ok: boolean;
   version?: string;
   apkSize?: number;
+  /** The channel the server resolved for this check: a nightly answer says so here. */
+  channel?: 'stable' | 'nightly';
   error?: string;
 }
 
@@ -139,6 +141,10 @@ export function appUpdateAsks(phase: AppUpdatePhase, dismissed: string | null): 
 /**
  * Numeric semver comparison (major.minor.patch), tolerant of a leading `v` and of missing parts
  * ("0.5" == "0.5.0"). Our whole release pipeline stamps versionName = tag, so this is enough.
+ *
+ * A nightly appends `-nightly.<commit count>` to the base version. `parseInt` reads the numeric
+ * head of a part, so "253-nightly" reads as 253 and the count lands as a fourth number: a nightly
+ * of 0.6.253 counts as newer than 0.6.253, older than 0.6.254, and two nightlies order by count.
  */
 export function compareVersions(a: string, b: string): number {
   const pa = parse(a);

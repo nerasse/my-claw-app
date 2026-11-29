@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.."
 # No CI sees this release, so this is the only guard: a tag that disagrees with the APK it
 # carries publishes a mislabeled build, and the sourcemap regenerated from that tag will not
 # match the shipped bundle (AGENTS.md, "Symbolicating a release stack").
-DECLARED="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' android/app/build.gradle | head -1)"
+DECLARED="$(sed -n 's/.*versionName[^"]*"\([^"]*\)".*/\1/p' android/app/build.gradle | head -1)"
 if [[ "$VERSION" != "v${DECLARED}" ]]; then
   echo "version mismatch: tag ${VERSION}, android/app/build.gradle says v${DECLARED}" >&2
   exit 1
@@ -37,10 +37,12 @@ fi
 # with the previous tag, which is always an ancestor when main is pushed before the release.
 PREV_TAG="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
 if [[ -n "$PREV_TAG" ]]; then
-  PREV_CODE="$(git show "${PREV_TAG}:android/app/build.gradle" 2>/dev/null | sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' | head -1)"
-  NEW_CODE="$(sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -1)"
+  # The versionCode is the commit count (CI injects it with -PversionCode): monotonic by
+  # construction, so the guard only proves the tag is ahead of the previous one.
+  PREV_CODE="$(git rev-list --count "${PREV_TAG}")"
+  NEW_CODE="$(git rev-list --count HEAD)"
   if [[ -n "$PREV_CODE" && -n "$NEW_CODE" && "$NEW_CODE" -le "$PREV_CODE" ]]; then
-    echo "versionCode must increase: ${NEW_CODE} <= ${PREV_CODE} (${PREV_TAG}); Android refuses the update" >&2
+    echo "commit count must increase: ${NEW_CODE} <= ${PREV_CODE} (${PREV_TAG}); Android refuses the update" >&2
     exit 1
   fi
 fi

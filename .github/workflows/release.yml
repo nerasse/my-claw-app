@@ -25,9 +25,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Android refuses an update whose versionCode did not move, whatever the versionName says:
-      # 0.6.237 shipped with 0.6.236's code and could not install. The previous tag is the
-      # comparison; a dispatch has no tag, so it skips.
+      # The versionCode is the commit count (injected at build), so it moves by construction:
+      # a newer tag always has more commits behind it. The check stays as a guard on the scheme
+      # itself, and fails loudly the day someone reintroduces a literal. A dispatch has no tag.
       - name: Verify versionCode moved
         if: github.event_name == 'push'
         run: |
@@ -36,15 +36,11 @@ jobs:
             echo "no previous release tag, nothing to compare"
             exit 0
           fi
-          before="$(git show "${previous}:android/app/build.gradle" | sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' | head -1)"
-          now="$(sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -1)"
-          echo "versionCode ${before:-none} -> ${now:-none} (previous tag ${previous})"
-          if [ -z "$before" ] || [ -z "$now" ]; then
-            echo "could not read both versionCodes" >&2
-            exit 1
-          fi
+          before="$(git rev-list --count "${previous}")"
+          now="$(git rev-list --count HEAD)"
+          echo "versionCode ${before} -> ${now} (previous tag ${previous})"
           if [ "$now" -le "$before" ]; then
-            echo "versionCode must increase: ${now} <= ${before}; Android refuses the update" >&2
+            echo "commit count must increase: ${now} <= ${before}; the tag is not ahead of ${previous}" >&2
             exit 1
           fi
 
@@ -111,6 +107,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Full history: the versionCode is the commit count.
+          fetch-depth: 0
 
       - name: Install Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
@@ -132,7 +131,7 @@ jobs:
 
       - name: Build the release APK
         working-directory: android
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease -PversionCode="$(git rev-list --count HEAD)"
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -183,7 +182,7 @@ jobs:
           : "${KEYSTORE_B64:?MY_CLAW_APP_KEYSTORE_B64 is missing}"
           : "${KEYSTORE_PASS:?MY_CLAW_APP_KEYSTORE_PASS is missing}"
 
-          version=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' android/app/build.gradle | head -1)
+          version=$(sed -n 's/.*versionName[^"]*"\([^"]*\)".*/\1/p' android/app/build.gradle | head -1)
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
             echo "tag ${GITHUB_REF_NAME} does not match versionName v${version}" >&2
             exit 1
@@ -230,7 +229,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' android/app/build.gradle | head -1)
+          version=$(sed -n 's/.*versionName[^"]*"\([^"]*\)".*/\1/p' android/app/build.gradle | head -1)
           gh release create "${GITHUB_REF_NAME}" \
             --draft \
             --title "my-claw-app ${version}" \

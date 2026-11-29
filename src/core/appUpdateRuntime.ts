@@ -21,8 +21,11 @@ export const appUpdateSupported = Platform.OS === 'android';
 const INSTALL_EVENT = 'claw:update:install';
 
 export interface AppUpdateRuntime {
-  /** GET /app-update through the server relay, authenticated like media. */
-  check(mediaBase: string, deviceInfo: DeviceInfo | null): Promise<AppUpdateCheckResult>;
+  /**
+   * GET /app-update through the server relay, authenticated like media. `channelOverride` names a
+   * channel when the device picked one; absent, the server answers with its own.
+   */
+  check(mediaBase: string, deviceInfo: DeviceInfo | null, channelOverride?: 'stable' | 'nightly'): Promise<AppUpdateCheckResult>;
   /** GET /app-update/apk into the native staging file; resolves on download completion. */
   download(
     mediaBase: string,
@@ -31,6 +34,8 @@ export interface AppUpdateRuntime {
     version: string,
     /** What the check reported. The relay streams, so the response carries no Content-Length. */
     expectedSize: number,
+    /** The channel the check read: the APK must come from the same release it named. */
+    channelOverride?: 'stable' | 'nightly',
   ): Promise<void>;
   /** Abandons an in-flight transfer: the restart path cancels before it clears and downloads. */
   cancelDownload(): Promise<void>;
@@ -59,10 +64,11 @@ export interface AppUpdateRuntime {
 }
 
 export const appUpdateRuntime: AppUpdateRuntime = {
-  async check(mediaBase, deviceInfo) {
+  async check(mediaBase, deviceInfo, channelOverride) {
     if (!deviceInfo) return { ok: false, error: 'no device identity' };
     try {
-      const res = await fetch(`${mediaBase}/app-update`, { headers: authHeaders(deviceInfo) });
+      const target = channelOverride ? `${mediaBase}/app-update?channel=${channelOverride}` : `${mediaBase}/app-update`;
+      const res = await fetch(target, { headers: authHeaders(deviceInfo) });
       if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
       const body = (await res.json()) as AppUpdateCheckResult;
       return body.ok ? body : { ok: false, error: body.error ?? 'check failed' };
@@ -71,10 +77,11 @@ export const appUpdateRuntime: AppUpdateRuntime = {
     }
   },
 
-  async download(mediaBase, deviceInfo, transferId, version, expectedSize) {
+  async download(mediaBase, deviceInfo, transferId, version, expectedSize, channelOverride) {
     if (!deviceInfo) throw new Error('no device identity');
     // The native download puts the device credential in its headers.
-    await deviceBridge.downloadApk(`${mediaBase}/app-update/apk`, transferId, version, expectedSize);
+    const target = channelOverride ? `${mediaBase}/app-update/apk?channel=${channelOverride}` : `${mediaBase}/app-update/apk`;
+    await deviceBridge.downloadApk(target, transferId, version, expectedSize);
   },
 
   async cancelDownload() {

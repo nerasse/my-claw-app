@@ -35,6 +35,15 @@ describe('compareVersions', () => {
     expect(compareVersions('0.5', '0.5.1')).toBeLessThan(0);
     expect(compareVersions('0.6', '0.5.9')).toBeGreaterThan(0);
   });
+
+  it('orders a nightly against its base, the next stable, and another nightly', () => {
+    // A nightly is `<base>-nightly.<commit count>`: newer than its own base, older than the
+    // next stable, and ordered by count against another nightly of the same base.
+    expect(compareVersions('0.6.253-nightly.1094', '0.6.253')).toBeGreaterThan(0);
+    expect(compareVersions('0.6.253-nightly.1094', '0.6.254')).toBeLessThan(0);
+    expect(compareVersions('0.6.253-nightly.1094', '0.6.253-nightly.1100')).toBeLessThan(0);
+    expect(compareVersions('0.6.253-nightly.1100', '0.6.253-nightly.1094')).toBeGreaterThan(0);
+  });
 });
 
 describe('the app update phase', () => {

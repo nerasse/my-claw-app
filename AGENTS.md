@@ -82,13 +82,13 @@ adb shell am kill com.myclawapp                             # simulates a system
 
 **Wait for explicit user approval before releasing.** Green CI is not a green light.
 
-`android/app/build.gradle` (`versionCode` + `versionName`) is the source of truth, and `package.json` carries the same `version`. Only `versionName` is enforced (`release.sh` compares it to the tag), so `package.json` is bumped by hand in the same commit -- it silently drifted a whole version once because nothing checks it. `ci.yml` runs lint/types/tests only — it never builds the APK nor publishes. Release is local (mechanics in the `forgejo` skill):
+`android/app/build.gradle` (`versionName`) is the source of truth, and `package.json` carries the same `version`. Only `versionName` is enforced (`release.sh` compares it to the tag), so `package.json` is bumped by hand in the same commit -- it silently drifted a whole version once because nothing checks it. The **versionCode is never bumped by hand**: CI injects the commit count (`-PversionCode=`, monotonic across every build a phone can see, so a nightly installs over a stable and the next stable over every nightly; 431 in the file is the local-build fallback). `ci.yml` runs lint/types/tests only — it never builds the APK nor publishes. Release is local (mechanics in the `forgejo` skill):
 
 ```sh
 node node_modules/typescript/bin/tsc --noEmit && npx eslint src --ext .ts,.tsx
 node node_modules/jest/bin/jest.js --ci --maxWorkers=2   # 74 suites, same as ci.yml
 git add <files> && git commit                    # never -A
-# bump versionCode + versionName in android/app/build.gradle, and version in package.json
+# bump versionName in android/app/build.gradle, and version in package.json (versionCode is CI-injected)
 jq '.version="X.Y.Z"' package.json > /tmp/p && mv /tmp/p package.json
 git add android/app/build.gradle package.json && git commit -m "chore: bump X.Y.Z"
 git push origin main                             # BEFORE release.sh
@@ -103,9 +103,13 @@ fj release view v<v>                             # APK + dist-web.tar.gz
 Traps:
 - **Push main before `release.sh`.** It has no tag step: `--create-tag` tags whatever the remote's main is. On unpushed work the tag points at the previous commit while the APK holds the new one — which breaks "Symbolicating a release stack" above, and only the sha256 check would catch it.
 - Both the tag and the build must move: `release.sh` and the GitHub `verify` job refuse a
-  `versionName` that disagrees with the tag, and a `versionCode` that did not increase over the
-  previous tag. 0.6.237 shipped with 0.6.236's code (415) and Android refused the install; the
+  `versionName` that disagrees with the tag, and a tag whose commit count did not increase over
+  the previous one (0.6.237 shipped with 0.6.236's code and Android refused the install). The
   dry-run dispatch skips the versionCode check, there is no tag to compare against.
+- **Nightlies** (`.github/workflows/nightly.yml`) build main on every push and publish a prerelease
+  tagged `X.Y.Z-nightly.<count>`; `/releases/latest` never points at them, so a stable install
+  never sees one. The phone follows the channel its server picked (`update.channel` in the
+  server's config.json) or its own override in Settings -> Updates. Retention: 7.
 - `release.sh` renames the APK to `my-claw-app-v<v>.apk` and keeps the 5 most recent, and keeps the 5 most recent `dist-web.tar.gz` too (`scripts/cleanup-assets.sh`). Gradle emits `app-release-unsigned.apk` on purpose (the release build declares no `signingConfig`): signing lives in `release.sh` and nowhere else, so an APK that skips the script cannot be installed. Delete a wrongly-named or duplicate asset first via `fj release asset delete`.
 - `fj release view v<v>` works here (release named after the tag). In the **server** repo it does not — the release is named `my-claw <version>`.
 - Release assets answer HEAD (a fresh one can briefly 404 behind the proxy). The server's generic **package** registry does not: it answers 405, use `curl --range 0-0`.

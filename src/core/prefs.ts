@@ -6,6 +6,14 @@ import type { PaletteSource } from '../theme/themes.generated';
 
 export type { ThemeMode };
 
+export type UpdateChannelChoice = 'default' | 'stable' | 'nightly';
+
+export const UPDATE_CHANNEL_CHOICES: UpdateChannelChoice[] = ['default', 'stable', 'nightly'];
+
+export function parseUpdateChannel(raw: string | undefined): UpdateChannelChoice {
+  return raw === 'stable' || raw === 'nightly' ? raw : 'default';
+}
+
 export interface Prefs {
   /** Which palette. Device-local: a theme is a display choice, not a property of the account. */
   themeId: ThemeId;
@@ -17,6 +25,12 @@ export interface Prefs {
   lastThreadId: string | null;
   /** Auto-download the app update on mobile data; off by default (wifi only). */
   updateOnMobileData: boolean;
+  /**
+   * The channel this device checks for its own APK. `default` follows the server's `update.channel`
+   * (docs/auto-update.md): the one knob on the server moves the whole install, and a device that
+   * wants to test ahead picks `nightly` here without touching anything else.
+   */
+  updateChannel: UpdateChannelChoice;
   /**
    * Thread typography scale. 1 = the design sizes (font.body 14, aside 11, meta 12...). What the
    * chat reads at, and every element of a bubble moves with it: the reasoning stays one step
@@ -66,6 +80,7 @@ const DEFAULTS: Prefs = {
   serverUrl: DEFAULT_SERVER_URL,
   lastThreadId: null,
   updateOnMobileData: false,
+  updateChannel: 'default',
   chatFontScale: 1,
   collapsedFolders: [],
   setupSkipped: [],
@@ -189,6 +204,7 @@ class PrefsStore {
         serverUrl: raw.serverUrl?.trim() ? raw.serverUrl : DEFAULTS.serverUrl,
         lastThreadId: raw.lastThreadId?.trim() ? raw.lastThreadId : null,
         updateOnMobileData: raw.updateOnMobileData === 'true',
+        updateChannel: parseUpdateChannel(raw.updateChannel),
         chatFontScale: clampChatScale(Number(raw.chatFontScale)),
         collapsedFolders: parseCollapsedFolders(raw.collapsedFolders),
         setupSkipped: parseCollapsedFolders(raw.setupSkipped),

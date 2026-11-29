@@ -9,6 +9,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Text } from 'react-native';
 import { UpdatesScreen } from '../UpdatesScreen';
 import type { AppUpdatePhase } from '../../core/appUpdate';
+import type { UpdateChannelChoice } from '../../core/prefs';
 import type { UpdatePhase } from '../../core/serverUpdate';
 
 jest.mock('../../core/appUpdateRuntime', () => ({ appUpdateSupported: true }));
@@ -26,6 +27,8 @@ function byLabel(tree: ReactTestRenderer.ReactTestRenderer, label: string) {
 function render(props: {
   appUpdatePhase: AppUpdatePhase;
   onAppUpdateRestart?: () => void;
+  updateChannel?: UpdateChannelChoice;
+  onUpdateChannelChange?: (value: UpdateChannelChoice) => void;
 }): ReactTestRenderer.ReactTestRenderer {
   let tree: ReactTestRenderer.ReactTestRenderer | null = null;
   const updatePhase: UpdatePhase = { kind: 'idle' };
@@ -40,6 +43,8 @@ function render(props: {
         now={0}
         updateOnMobileData={false}
         onUpdateOnMobileDataChange={() => {}}
+        updateChannel={props.updateChannel ?? 'default'}
+        onUpdateChannelChange={props.onUpdateChannelChange ?? (() => {})}
         onUpdateServer={() => {}}
         onAppUpdate={() => {}}
         onAppUpdateRestart={props.onAppUpdateRestart ?? (() => {})}
@@ -76,5 +81,24 @@ describe('UpdatesScreen', () => {
     const tree = render({ appUpdatePhase: { kind: 'error', message: 'download failed' } });
     expect(byLabel(tree, 'Restart the app download').length).toBe(0);
     expect(texts(tree).join('|')).toContain('download failed');
+  });
+
+  it('offers the three channels and hands the tap over', () => {
+    const onUpdateChannelChange = jest.fn();
+    const tree = render({ appUpdatePhase: { kind: 'uptodate', version: '0.6.253' }, onUpdateChannelChange });
+    expect(byLabel(tree, 'Update channel Follow server').length).toBe(1);
+    expect(byLabel(tree, 'Update channel Stable').length).toBe(1);
+    const nightly = byLabel(tree, 'Update channel Nightly');
+    expect(nightly.length).toBe(1);
+    expect(texts(tree).join('|')).toContain('the server picks the channel');
+    ReactTestRenderer.act(() => {
+      nightly[0]!.props.onPress();
+    });
+    expect(onUpdateChannelChange).toHaveBeenCalledWith('nightly');
+  });
+
+  it('a device on nightly says what it follows', () => {
+    const tree = render({ appUpdatePhase: { kind: 'uptodate', version: '0.6.253' }, updateChannel: 'nightly' });
+    expect(texts(tree).join('|')).toContain('builds of main');
   });
 });

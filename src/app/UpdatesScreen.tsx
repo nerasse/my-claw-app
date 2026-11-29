@@ -4,6 +4,8 @@ import { updateBusy, updateHint, updateLabel, type UpdatePhase } from '../core/s
 import { appUpdateHint, appUpdateLabel, type AppUpdatePhase } from '../core/appUpdate';
 import { appUpdateSupported } from '../core/appUpdateRuntime';
 import { Section, SettingsPageFrame, useSettingsStyles } from './settingsParts';
+import { UPDATE_CHANNEL_CHOICES, type UpdateChannelChoice } from '../core/prefs';
+import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 
 /**
  * The server and the app brought up to date, on one page: they were on General, and the mobile
@@ -18,6 +20,8 @@ export function UpdatesScreen({
   now,
   updateOnMobileData,
   onUpdateOnMobileDataChange,
+  updateChannel,
+  onUpdateChannelChange,
   onUpdateServer,
   onAppUpdate,
   /** Abandons a stuck download and starts over: cancel, drop the partial file, download again. */
@@ -37,6 +41,9 @@ export function UpdatesScreen({
   /** Auto-download the app update on mobile data (off = wifi only). */
   updateOnMobileData: boolean;
   onUpdateOnMobileDataChange: (value: boolean) => void;
+  /** The channel this device checks: `default` follows the server's (docs/auto-update.md). */
+  updateChannel: UpdateChannelChoice;
+  onUpdateChannelChange: (value: UpdateChannelChoice) => void;
   onUpdateServer: () => void;
   /** Starts the app update: download if needed, then install. */
   onAppUpdate: () => void;
@@ -46,6 +53,7 @@ export function UpdatesScreen({
   onBack: () => void;
 }): React.JSX.Element {
   const styles = useSettingsStyles();
+  const own = useThemedStyles(localStyles);
   const busyUpdating = updateBusy(updatePhase);
   const appUpdating =
     appUpdatePhase.kind === 'downloading' || appUpdatePhase.kind === 'installing' || appUpdatePhase.kind === 'checking';
@@ -134,8 +142,49 @@ export function UpdatesScreen({
               accessibilityRole="switch"
             />
           </View>
+          <View style={own.grid}>
+            {UPDATE_CHANNEL_CHOICES.map(option => {
+              const selected = option === updateChannel;
+              const label =
+                option === 'default' ? 'Follow server' : option === 'stable' ? 'Stable' : 'Nightly';
+              return (
+                <Pressable
+                  key={option}
+                  style={[own.gridItem, selected && own.gridItemActive]}
+                  onPress={() => onUpdateChannelChange(option)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`Update channel ${label}`}>
+                  <Text style={[own.gridText, selected && own.gridTextActive]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.hint}>
+            {updateChannel === 'default'
+              ? 'the server picks the channel for every device (docs/auto-update.md)'
+              : updateChannel === 'nightly'
+                ? 'builds of main, for testing ahead of the releases'
+                : 'tagged releases only'}
+          </Text>
         </Section>
       ) : null}
     </SettingsPageFrame>
   );
 }
+
+const localStyles = (palette: Palette) => ({
+  grid: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.sm },
+  gridItem: {
+    width: '32%' as const,
+    alignItems: 'center' as const,
+    paddingVertical: 10,
+    borderRadius: radius.sm,
+    backgroundColor: palette.surfaceAlt,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  gridItemActive: { backgroundColor: palette.surface, borderColor: palette.accent },
+  gridText: { fontSize: font.meta, color: palette.textMuted },
+  gridTextActive: { color: palette.text, fontWeight: '600' as const },
+});

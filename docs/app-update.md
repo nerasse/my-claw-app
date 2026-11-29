@@ -10,6 +10,15 @@ verify                   → the archive is this app, moves forward, signed by a
 commit                   → PackageInstaller opens its own confirmation screen
 ```
 
+## The channel
+
+Both requests carry the channel when the device picked one (`?channel=nightly`); otherwise they
+carry nothing and the server answers with its own (`update.channel` in its config.json,
+docs/auto-update.md in the server repo). The Settings page offers three choices: Follow server
+(the default), Stable, Nightly. The answer names the channel it resolved, and a nightly version
+(`0.6.253-nightly.1094`) orders against stable versions and other nightlies in
+`compareVersions`: newer than its base, older than the next stable, ordered by its count.
+
 ## The staged file
 
 `filesDir`, not `cacheDir`: the system reclaims the cache under disk pressure, and a download that
