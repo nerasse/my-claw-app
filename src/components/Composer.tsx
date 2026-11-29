@@ -467,7 +467,14 @@ export function Composer({
               setContentHeight(height);
               setOverflowing(height > maxTextHeight);
             }}
-            onScroll={e => setScrollOffset(e.nativeEvent.contentOffset.y)}
+            // The thin thumb reads this offset and is native-only: react-native-web's
+            // multiline scroll event carries no `contentOffset`, and reading it crashed the web
+            // client on the first scroll of a long draft (device diagnostics, 2026-11-29).
+            onScroll={
+              Platform.OS === 'web'
+                ? undefined
+                : e => setScrollOffset(e.nativeEvent.contentOffset.y)
+            }
           />
         </View>
         {/* The field scrolls, and says so. Android draws no scrollbar inside an EditText, so
