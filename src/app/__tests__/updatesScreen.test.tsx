@@ -14,6 +14,8 @@ import type { UpdatePhase } from '../../core/serverUpdate';
 
 jest.mock('../../core/appUpdateRuntime', () => ({ appUpdateSupported: true }));
 jest.mock('../../core/connection', () => ({ connection: { send: jest.fn(() => Promise.resolve(true)) } }));
+// The store raises a notice on a channel change; its 3.5 s timer outlives the test run.
+jest.mock('../../core/overlay', () => ({ overlayStore: { notify: jest.fn() } }));
 
 import { connection } from '../../core/connection';
 import { updateChannelStore } from '../../core/updateChannel';
@@ -113,6 +115,24 @@ describe('UpdatesScreen', () => {
     const tree = render({ appUpdatePhase: { kind: 'uptodate', version: '0.6.253' } });
     expect(byLabel(tree, 'Server update channel').length).toBe(1);
     expect(texts(tree).join('|')).toContain('channel · stable');
+  });
+
+  it('says what the current channel means, and moves when a switch lands', () => {
+    const tree = render({ appUpdatePhase: { kind: 'uptodate', version: '0.6.254' } });
+    expect(texts(tree).join('|')).toContain('tagged releases only');
+    ReactTestRenderer.act(() => {
+      updateChannelStore.replace({ type: 'update.channel.result', channel: 'nightly' });
+    });
+    expect(texts(tree).join('|')).toContain('builds of main');
+    expect(texts(tree).join('|')).toContain('channel · nightly');
+  });
+
+  it('shows the switch in flight instead of a dead button', () => {
+    const tree = render({ appUpdatePhase: { kind: 'uptodate', version: '0.6.254' } });
+    ReactTestRenderer.act(() => {
+      updateChannelStore.sending();
+    });
+    expect(texts(tree).join('|')).toContain('switching…');
   });
 
   it('switches the server channel through the picker and the confirmation', () => {
