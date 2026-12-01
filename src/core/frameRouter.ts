@@ -65,14 +65,9 @@ import {
   type WorkspaceEntry,
 } from './protocol';
 
-/**
- * A sub-agent handle is a thread id, but it is not a conversation: it must never be listed in the
- * drawer nor restored at boot, because reached that way it would open as a plain chat -- no parent
- * to go back to, and a send with no `parentThreadId`, which a private sub-agent refuses outright.
- */
-export function isSubAgentThread(threadId: string): boolean {
-  return /^sub-[0-9a-f]{16}$/.test(threadId);
-}
+import { isSubAgentThread } from './threadIds';
+
+export { isSubAgentThread };
 
 /**
  * What the shell hands the router so the frames that touch its own state can be served: the
@@ -216,6 +211,11 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
     chatStore.markUnread(threadId);
     sessionStore.ensure(threadId, text);
   };
+
+  // Any frame that names a thread is the server speaking about it: the liveness watch reads
+  // these stamps (core/runWatch.ts) to ask the server for the truth about a run that has gone
+  // silent on a thread the store still believes active.
+  if ('threadId' in frame && typeof frame.threadId === 'string') chatStore.noteThreadActivity(frame.threadId);
 
   // The run id rides on the reply: keeping the last one is what makes "logs for this run"
   // possible without asking the user to read anything off a screen.

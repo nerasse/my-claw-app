@@ -4,6 +4,7 @@ import { questionStore } from './questionStore';
 import { rememberReasoning, resetReasoningFetch } from './reasoningFetch';
 import { agentOfCard, indexRoster } from './subagents';
 import { hasNothingToShow, isOwnerMessage } from './runRows';
+import { isSubAgentThread } from './threadIds';
 import { msOf } from './utils';
 
 export type RunStatus = RunMeta['status'];
@@ -580,6 +581,13 @@ class ChatStoreImpl {
   /** Threads with a run in flight on the server: drives the Stop button across the whole run. */
   private activeRuns = new Set<string>();
   /**
+   * When the server last spoke about each thread, stamped by the router on every frame that
+   * names one. The liveness watch reads it (core/runWatch.ts): a run whose thread has been silent
+   * for minutes is either genuinely busy or holding a state whose end frame never arrived, and
+   * only the server can tell the two apart.
+   */
+  private readonly threadActivityAt = new Map<string, number>();
+  /**
    * Threads a stop is in flight for: armed when a stop is sent, lifted when the cycle it targets
    * ends -- see `claimStop` for the exact doors.
    */
@@ -1101,6 +1109,7 @@ class ChatStoreImpl {
     const info: RunInfo = { id: `live-${this.syntheticSeq}`, status: 'running', startTs: Date.now() };
     this.openRuns.set(threadId, { info, synthetic: true });
     this.activeRuns.add(threadId);
+    this.threadActivityAt.set(threadId, Date.now());
     this.refreshRunning();
     return info;
   }
@@ -1108,6 +1117,9 @@ class ChatStoreImpl {
   startRun(threadId: string, runId?: string): void {
     if (this.activeRuns.has(threadId)) return;
     this.activeRuns.add(threadId);
+    // The silence of the liveness watch is counted from the opening: a run is never silent the
+    // moment it starts, whatever frame named it (core/runWatch.ts).
+    this.threadActivityAt.set(threadId, Date.now());
     this.refreshRunning();
     // The frame arrives before any entry does (the trigger turn is written inside the run), so
     // live-created items need a run to belong to right away. The name is the one the frame
@@ -1142,6 +1154,7 @@ class ChatStoreImpl {
     // result that still lands afterwards re-materialises under the same id.
     this.clearCommandPending(threadId);
     if (!this.activeRuns.delete(threadId) && !this.openRuns.has(threadId)) return false;
+    this.threadActivityAt.delete(threadId);
     this.refreshRunning();
     const open = this.openRuns.get(threadId);
     this.openRuns.delete(threadId);
@@ -1381,9 +1394,16 @@ class ChatStoreImpl {
    */
   seedRuns(threadIds: string[]): void {
     const next = new Set(threadIds);
-    const removed = [...this.activeRuns].filter(id => !next.has(id));
-    if (next.size === this.activeRuns.size && removed.length === 0) {
-      if ([...next].every(id => this.activeRuns.has(id))) return;
+    // A sub-agent's thread is never in the listing: `session.list` walks conversations only, so
+    // a list that arrives while a child is running (a reconnect's resume, a rename on the phone,
+    // the liveness watch) read the child's absence as its run's end and dropped the live state
+    // mid-run -- spinner gone, fold half-open -- until the next frame re-opened it. A child's
+    // lifecycle is frame-driven end to end, so it is kept exactly as it stands.
+    const keptSubAgents = [...this.activeRuns].filter(id => isSubAgentThread(id));
+    const removed = [...this.activeRuns].filter(id => !next.has(id) && !isSubAgentThread(id));
+    const nextAll = keptSubAgents.length > 0 ? new Set([...next, ...keptSubAgents]) : next;
+    if (nextAll.size === this.activeRuns.size && removed.length === 0) {
+      if ([...nextAll].every(id => this.activeRuns.has(id))) return;
     }
     // A run the server no longer lists is over even if its end frame was lost: settle the open
     // run of those threads the way endRun would -- the stop in flight goes with it.
@@ -1391,11 +1411,29 @@ class ChatStoreImpl {
       const open = this.openRuns.get(threadId);
       if (open) this.sealRun(threadId, open.info.id, 'done', Date.now());
       this.openRuns.delete(threadId);
+      this.threadActivityAt.delete(threadId);
       this.liftStops(threadId);
     }
-    this.activeRuns = next;
+    this.activeRuns = nextAll;
+    // The listing is the server's own truth, stamped fresh: silence is counted from it.
+    for (const threadId of nextAll) this.threadActivityAt.set(threadId, Date.now());
     this.refreshRunning();
     this.emit();
+  }
+
+  /** The server said something about this thread: the liveness watch counts silence from here. */
+  noteThreadActivity(threadId: string): void {
+    this.threadActivityAt.set(threadId, Date.now());
+  }
+
+  /**
+   * Every thread the store believes has a run answering, and when the server last spoke about
+   * each. A missing stamp reads as now: a run learned of this instant is not silent.
+   */
+  activeRunActivity(): ReadonlyMap<string, number> {
+    const out = new Map<string, number>();
+    for (const threadId of this.activeRuns) out.set(threadId, this.threadActivityAt.get(threadId) ?? Date.now());
+    return out;
   }
 
   markUnread(threadId: string): void {
@@ -2563,6 +2601,7 @@ class ChatStoreImpl {
     this.reasoningStart.clear();
     this.lastStream.clear();
     this.activeRuns.clear();
+    this.threadActivityAt.clear();
     this.runningSnapshot = EMPTY_THREADS;
     this.openRuns.clear();
     this.stopping.clear();

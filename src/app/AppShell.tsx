@@ -26,6 +26,7 @@ import { retryDelayAfter, sendsToRetry } from '../core/sendRetry';
 import { questionStore, useQuestionThreads } from '../core/questionStore';
 import { useUndoPick, useUndoPrompts, undoStore } from '../core/undoStore';
 import { bootFrames, resumeFrames } from '../core/resume';
+import { startRunWatch } from '../core/runWatch';
 import { agentOfCard, indexRoster, rosterRows, sharedRosterRows, spawnDoorsOf, spawnLiveOf, subAgentCallersStore, useSubAgentCallers, useSubAgents } from '../core/subagents';
 import { backFrom, backLabel, reachableFrom, rostersFor, stackedOn, trailOf } from '../core/subagentStack';
 import { sessionStore, useArchivedSessions, useFolders, useSessions } from '../core/sessions';
@@ -534,6 +535,10 @@ export function AppShell(): React.JSX.Element {
     apply();
     return prefs.subscribe(apply);
   }, []);
+  // The liveness watch asks the server for the truth about a run that has gone silent on a
+  // thread the store still believes active (core/runWatch.ts). Started once, here, because the
+  // shell is the one thing both platforms mount exactly once.
+  useEffect(() => { startRunWatch(); }, []);
   const toggleFolder = useCallback((folderId: string) => {
     const current = prefs.get().collapsedFolders;
     prefs.set(
