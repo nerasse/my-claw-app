@@ -1,0 +1,21 @@
+my-claw is an agent that runs on a machine you own. You reach it from this app or from its web client, and it works with the shell, the files, a real browser and sub-agents on that machine.
+
+This app is the Android client. It needs a my-claw server of your own: nothing works until the app is paired with one, and there is no hosted service to sign up to.
+
+What you get
+
+* Shell, file tools, web fetch, a real Chromium, cron jobs, skills, and sub-agents with their own sessions.
+* Sub-agents report back in place, so a long job runs in the background while you keep talking.
+* Workspaces: one agent, several codebases, each with its own directory, prompt layers and skills.
+* Models from any OpenAI-compatible endpoint, a Claude or ChatGPT subscription, Gemini, OpenRouter, or a local server.
+* Tags that name a route once: a model, its fallbacks, an effort cap. Point a session, an agent or a job at the tag, then update the tag when a model changes and every caller follows. Retry-on-quota and Siphon take a tag too, so a spent quota parks the run instead of ending it.
+* Remote nodes: pair another machine and its shell, files and search become tools of the same agent.
+* Approvals: a blacklist decides which tools ask before they run.
+* Voice in and out, ten themes, light, dark and AMOLED modes.
+* Every conversation is a log on disk, so a restart does not lose the thread.
+
+Privacy
+
+There is no account and no analytics. Prompts go to the model provider you declare, and everything else stays on your hardware. Crash and diagnostic reports go to your own server, never to a third party.
+
+The server is free software under the MIT licence, installable on Debian or Ubuntu, and it serves the web client itself.

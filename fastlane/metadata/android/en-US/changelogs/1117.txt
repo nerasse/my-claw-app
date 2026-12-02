@@ -1,0 +1,1 @@
+Provider notes (retry, quota, vision fallback, errors) are now entries of the run they belong to, folded with it, in harness ink. They keep the same id in the live transcript and in history, so a note no longer shows up twice or out of its run.
