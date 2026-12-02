@@ -44,6 +44,17 @@ jobs:
             exit 1
           fi
 
+      - name: Verify the versionCode literal matches the commit count
+        if: github.event_name == 'push'
+        run: |
+          literal="$(grep -oE 'versionCode .*\?: [0-9]+' android/app/build.gradle | grep -oE '[0-9]+$')"
+          now="$(git rev-list --count HEAD)"
+          echo "versionCode literal ${literal}, commit count ${now}"
+          if [ "${literal:-}" != "${now}" ]; then
+            echo "the versionCode literal in android/app/build.gradle does not match the commit count; bump with scripts/bump-version.sh" >&2
+            exit 1
+          fi
+
       - name: Install Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:

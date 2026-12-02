@@ -92,9 +92,12 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // CI injects the versionCode on every build (the commit count: monotonic across every
         // build a phone can see, so a nightly installs over a stable and the next stable over
-        // every nightly) and the versionName on nightlies (`<base>-nightly.<count>`). The
-        // literals are the fallback of a local build, which never installs over a CI build anyway.
-        versionCode project.findProperty('versionCode')?.toInteger() ?: 431
+        // every nightly) and the versionName on nightlies (`<base>-nightly.<count>`).
+        // The versionCode literal is the count of the release commit it ships in, written by
+        // scripts/bump-version.sh: a build outside CI (F-Droid's build server, a plain local
+        // checkout) carries the same code as the CI build of the same tag, and F-Droid's update
+        // check extracts it from this line. The release workflow refuses a stale literal.
+        versionCode project.findProperty('versionCode')?.toInteger() ?: 1117
         versionName project.findProperty('versionName') ?: "0.6.257"
     }
     // Debug only. The release key is never here: a keystore Gradle can read is a keystore the

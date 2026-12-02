@@ -32,6 +32,14 @@ if [[ "$VERSION" != "v${DECLARED}" ]]; then
   exit 1
 fi
 
+# The versionCode literal is what a build outside CI (F-Droid) falls back to, so it must equal
+# the count of the commit being released. The release workflow checks the same thing.
+LITERAL_CODE="$(grep -oE 'versionCode .*\?: [0-9]+' android/app/build.gradle | grep -oE '[0-9]+$' || true)"
+if [[ -n "$LITERAL_CODE" && "$LITERAL_CODE" != "$(git rev-list --count HEAD)" ]]; then
+  echo "versionCode literal ${LITERAL_CODE} != commit count; bump with scripts/bump-version.sh" >&2
+  exit 1
+fi
+
 # Android refuses an install whose versionCode is not greater than the installed one, and a moved
 # versionName is not enough: 0.6.237 shipped with 0.6.236's code and could not install. Compare
 # with the previous tag, which is always an ancestor when main is pushed before the release.

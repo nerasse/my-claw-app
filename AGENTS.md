@@ -82,15 +82,13 @@ adb shell am kill com.myclawapp                             # simulates a system
 
 **Wait for explicit user approval before releasing.** Green CI is not a green light.
 
-`android/app/build.gradle` (`versionName`) is the source of truth, and `package.json` carries the same `version`. Only `versionName` is enforced (`release.sh` compares it to the tag), so `package.json` is bumped by hand in the same commit -- it silently drifted a whole version once because nothing checks it. The **versionCode is never bumped by hand**: CI injects the commit count (`-PversionCode=`, monotonic across every build a phone can see, so a nightly installs over a stable and the next stable over every nightly; 431 in the file is the local-build fallback). `ci.yml` runs lint/types/tests only — it never builds the APK nor publishes. Release is local (mechanics in the `forgejo` skill):
+`android/app/build.gradle` (`versionName`) is the source of truth, and `package.json` carries the same `version`. Only `versionName` is enforced (`release.sh` compares it to the tag), so `package.json` is bumped by hand in the same commit -- it silently drifted a whole version once because nothing checks it. The **versionCode is never bumped by hand**: CI injects the commit count (`-PversionCode=`, monotonic across every build a phone can see, so a nightly installs over a stable and the next stable over every nightly). The literal in `build.gradle` is the same count for the release commit it ships in, written by `scripts/bump-version.sh`; it is what a build outside CI (F-Droid's build server) falls back to, what its update check reads, and the release workflow refuses a tag whose literal disagrees with the commit count. `ci.yml` runs lint/types/tests only — it never builds the APK nor publishes. Release is local (mechanics in the `forgejo` skill):
 
 ```sh
 node node_modules/typescript/bin/tsc --noEmit && npx eslint src --ext .ts,.tsx
 node node_modules/jest/bin/jest.js --ci --maxWorkers=2   # 74 suites, same as ci.yml
 git add <files> && git commit                    # never -A
-# bump versionName in android/app/build.gradle, and version in package.json (versionCode is CI-injected)
-jq '.version="X.Y.Z"' package.json > /tmp/p && mv /tmp/p package.json
-git add android/app/build.gradle package.json && git commit -m "chore: bump X.Y.Z"
+scripts/bump-version.sh X.Y.Z                   # versionName + package.json + versionCode literal, one commit
 git push origin main                             # BEFORE release.sh
 
 export JAVA_HOME=~/.sdkman/candidates/java/current ANDROID_HOME=~/android-sdk
