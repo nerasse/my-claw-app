@@ -206,7 +206,7 @@ jobs:
           export MY_CLAW_APP_KEYSTORE_PASS="${KEYSTORE_PASS}"
           key_alias="my-claw-app"
           lineage="android/app/signing/lineage.bin"
-          unsigned="unsigned/app-release-unsigned.apk"
+          unsigned="unsigned/app-github-release-unsigned.apk"
           out="my-claw-app-v${version}.apk"
           debug_fingerprint="fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"
 

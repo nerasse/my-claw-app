@@ -108,7 +108,7 @@ Traps:
   tagged `X.Y.Z-nightly.<count>`; `/releases/latest` never points at them, so a stable install
   never sees one. The phone follows the channel its server picked (`update.channel` in the
   server's config.json) or its own override in Settings -> Updates. Retention: 7.
-- `release.sh` renames the APK to `my-claw-app-v<v>.apk` and keeps the 5 most recent, and keeps the 5 most recent `dist-web.tar.gz` too (`scripts/cleanup-assets.sh`). Gradle emits `app-release-unsigned.apk` on purpose (the release build declares no `signingConfig`): signing lives in `release.sh` and nowhere else, so an APK that skips the script cannot be installed. Delete a wrongly-named or duplicate asset first via `fj release asset delete`.
+- `release.sh` renames the APK to `my-claw-app-v<v>.apk` and keeps the 5 most recent, and keeps the 5 most recent `dist-web.tar.gz` too (`scripts/cleanup-assets.sh`). Gradle emits `app-github-release-unsigned.apk` on purpose (the release build declares no `signingConfig`): signing lives in `release.sh` and nowhere else, so an APK that skips the script cannot be installed. Delete a wrongly-named or duplicate asset first via `fj release asset delete`.
 - `fj release view v<v>` works here (release named after the tag). In the **server** repo it does not — the release is named `my-claw <version>`.
 - Release assets answer HEAD (a fresh one can briefly 404 behind the proxy). The server's generic **package** registry does not: it answers 405, use `curl --range 0-0`.
 - The server installs the web bundle itself (`~/.my-claw/web/current`). Never flip `current` or restart by hand.

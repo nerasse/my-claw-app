@@ -56,7 +56,7 @@ apksigner rotate --out android/app/signing/lineage.bin \
 ### Who signs
 
 Not Gradle. The `release` build type has **no** `signingConfig`, so `assembleGithubRelease` emits
-`app-release-unsigned.apk`, which cannot be installed. A keystore Gradle can read is a keystore
+`app-github-release-unsigned.apk`, which cannot be installed. A keystore Gradle can read is a keystore
 this repository can leak, and that is the mistake being undone. `scripts/release.sh` signs, and it
 is the only thing that does.
 
