@@ -184,10 +184,17 @@ export function uniqueRowKeys(rows: readonly ChatRow[]): Map<ChatRow, string> {
 
 /**
  * Bubbles that never belong inside a run group: the owner's own turns (which split the group
- * around them, so an answer to a question stays readable when the work folds), command output
- * and system notices (the agent did not write them), compaction boundaries (a divider across the
- * thread, not a bubble), and anything carrying an error. Everything else -- tool cards, thinking
- * phases, interim prose -- is the run's work and folds with it.
+ * around them, so an answer to a question stays readable when the work folds), command output,
+ * compaction boundaries (a divider across the thread, not a bubble), and anything carrying an
+ * error. Everything else -- tool cards, thinking phases, provider notes, interim prose -- is the
+ * run's work and folds with it.
+ *
+ * A provider note is here to fold, not to shout: a retry or a picture a model could not read is a
+ * fact about the run that raised it, so it takes the run's shape and goes under its header with
+ * the tool cards. It used to stand outside the fold, and a note arriving when no run was open --
+ * a sub-agent's, once the turn that started it had answered -- stayed as a bare row at the bottom
+ * of the thread that nothing could group and no reload kept (owner, 2026-12-01: "y a des erreurs
+ * vision ou retry qui restent bloquées en bas ... pourquoi c'est pas un item comme les autres ?").
  *
  * The error is the one that is not about authorship: it is why the run stopped, which is the
  * first thing the owner has to read, and a group is closed by default. A run that died after
@@ -210,7 +217,6 @@ export function isHoisted(item: ChatItem): boolean {
   return (
     item.role === 'user' ||
     item.command === true ||
-    item.notice === true ||
     item.summaryOf !== undefined ||
     item.error !== undefined
   );
@@ -238,9 +244,13 @@ export function isAgentProse(item: ChatItem): boolean {
  * The counterpart of `isMessage` in the server's `display.ts`, and the rule the fold follows:
  * everything else in a terminal run is work, and folds between two messages. A phase that only
  * thought before calling a tool wrote nothing and carries nothing -- it stays in the fold.
+ *
+ * A provider's note is not one, however much prose it holds: it is the harness speaking about the
+ * call. Read as prose it was elected the run's answer, which is how a retry line ended up drawn
+ * under the fold it never belonged to.
  */
 export function isAgentMessage(item: ChatItem): boolean {
-  if (item.kind !== 'text' || item.role !== 'agent') return false;
+  if (item.kind !== 'text' || item.role !== 'agent' || item.notice === true) return false;
   return isAgentProse(item) || (item.attachments?.length ?? 0) > 0;
 }
 
@@ -615,30 +625,46 @@ function isThoughtOnly(item: ChatItem): item is Extract<ChatItem, { kind: 'text'
 }
 
 /**
+ * An item that never stands outside a run group: a phase the model only thought in, and a
+ * provider's note.
+ *
+ * Both are facts about the work around them rather than turns of their own, so both read as bare
+ * rows when nothing gave them a run: the thought lost its dot and said nothing about what it
+ * belonged to, and the note -- a sub-agent's retry, a picture a model could not read, delivered
+ * after the turn that started it had answered -- hung at the bottom of the thread with no group to
+ * fold into, until a reload dropped it (owner, 2026-12-01).
+ */
+function needsRun(item: ChatItem): boolean {
+  if (item.kind !== 'text') return false;
+  return item.notice === true || isThoughtOnly(item);
+}
+
+/**
  * The id a group invented around a thought nothing else claims wears, and the flag that says the
  * group is that invention rather than a run the server reported.
  */
 const LONE_THOUGHTS = 'thoughts:';
 
 /**
- * A thought belongs to a run even when it did not arrive wearing one.
+ * A thought or a note belongs to a run even when it did not arrive wearing one.
  *
  * A split thought copies its message's run, and a live one is opened by `runForLiveItem`, so this
  * is about the other arrivals: a page whose entries predate run markers, a bubble whose start frame
- * was missed, a run the server folded as no longer running. Those thoughts drew as bare rows -- a
- * `Reasoning` line between two folds, wearing no dot, saying nothing about what it belonged to
- * (owner, 2026-11-15: "il doit être un item de groupement toujours").
+ * was missed, a run the server folded as no longer running, a note the server only ever sent live.
+ * Those drew as bare rows -- a `Reasoning` line between two folds, wearing no dot, saying nothing
+ * about what it belonged to (owner, 2026-11-15: "il doit être un item de groupement toujours"),
+ * and a note at the bottom with nothing to fold it away (2026-12-01).
  *
  * Two sources, in order: the message it was split from (`reasoningOf`, exact), then the nearest
  * item carrying a run -- the one before it, which is the work it was written between.
  */
 function adoptRuns(items: ChatItem[]): ChatItem[] {
-  if (!items.some(item => item.run === undefined && isThoughtOnly(item))) return items;
+  if (!items.some(item => item.run === undefined && needsRun(item))) return items;
   const runOfItem = new Map<string, RunInfo>();
   for (const item of items) if (item.run) runOfItem.set(item.id, item.run);
   return items.map((item, index) => {
-    if (item.run !== undefined || !isThoughtOnly(item)) return item;
-    const split = item.reasoningOf !== undefined ? runOfItem.get(item.reasoningOf) : undefined;
+    if (item.run !== undefined || !needsRun(item)) return item;
+    const split = item.kind === 'text' && item.reasoningOf !== undefined ? runOfItem.get(item.reasoningOf) : undefined;
     const run = split ?? nearestRun(items, index);
     return run ? { ...item, run } : item;
   });

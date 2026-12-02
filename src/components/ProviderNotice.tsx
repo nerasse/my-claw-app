@@ -17,8 +17,10 @@ import type { TextItem } from '../core/chat';
  * a note exists to be read now, not to be discovered -- and folds away once read.
  *
  * The kind is the only word with any weight, and none of them is an alarm: quota, fallback and
- * retry are the run carrying on, not the run failing. `danger` is reserved for the error a run
- * died of.
+ * retry are the run carrying on, not the run failing. So the line wears the harness ink -- the
+ * same amber the quota wait wears -- which says "the machinery spoke here" without the alarm a
+ * red line carries, and tells a note apart from the timestamps it sits between (owner, 2026-12-02:
+ * "pas en vert ni en gris"). `danger` stays the property of the error a run died of.
  */
 export function ProviderNotice({ item }: { item: TextItem }): React.JSX.Element {
   const { label, body } = noticeOf(item.text);
@@ -26,7 +28,7 @@ export function ProviderNotice({ item }: { item: TextItem }): React.JSX.Element 
     <CollapsibleAside
       label={label}
       body={body}
-      tone="meta"
+      tone="harness"
       defaultOpen
       showHint="Show what the provider said"
       hideHint="Fold the note"

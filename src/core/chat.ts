@@ -418,6 +418,7 @@ function itemsOf(entries: HistoryEntry[]): ChatItem[] {
       ...(entry.reasoningMs !== undefined ? { reasoningMs: entry.reasoningMs } : {}),
       ...(entry.waitMs !== undefined ? { waitMs: entry.waitMs } : {}),
       ...(entry.command ? { command: true } : {}),
+      ...(entry.notice ? { notice: true } : {}),
       ...(entry.details ? { details: entry.details } : {}),
       ...(entry.error ? { error: entry.error } : {}),
       ...(entry.summaryOf ? { summaryOf: entry.summaryOf } : {}),

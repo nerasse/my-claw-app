@@ -462,6 +462,13 @@ export type HistoryEntry =
        */
       error?: string;
       /**
+       * A statement of the system rather than a reply from the agent: a retry, a spent bar, a model
+       * the run left, a picture it could not read. The same row the live `chat.message` drew, and
+       * now an entry of the run like the rest of its work -- it used to exist on the live surface
+       * alone, which is why it was the one item nothing could group.
+       */
+      notice?: boolean;
+      /**
        * A compaction boundary, and how many turns above it the summary covers. The server stores
        * the summary in a `user` turn because that is the role the prompt needs it in; drawn as one
        * it was a wall of `[Prior context summarized]` in the owner's own voice. `text` is the

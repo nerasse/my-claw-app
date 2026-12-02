@@ -469,10 +469,12 @@ describe('isAgentMessage', () => {
 });
 
 describe('isHoisted', () => {
-  test('user turns, commands, notices and boundaries are hoisted; phases and tools are not', () => {
+  test('user turns, commands and boundaries are hoisted; notes, phases and tools are not', () => {
     expect(isHoisted(userText('u'))).toBe(true);
     expect(isHoisted(agentText('c', 'out', undefined, { command: true }))).toBe(true);
-    expect(isHoisted(agentText('n', 'notice', undefined, { notice: true }))).toBe(true);
+    // A provider's note folds with the run it belongs to: it is a fact about that work, and
+    // standing outside the fold it was the one row nothing could group (owner, 2026-12-01).
+    expect(isHoisted(agentText('n', 'notice', undefined, { notice: true }))).toBe(false);
     expect(isHoisted({ ...(userText('b') as ChatItem & { summaryOf?: number }), summaryOf: 3 } as unknown as ChatItem)).toBe(true);
     // The boundary's stopped sibling hoists on the same field: the rule never becomes a bubble
     // inside a run group, however it was stopped.
@@ -951,5 +953,47 @@ describe('reuseRows', () => {
     );
     expect(after[0]).toBe(first[0]);
     expect(after[1]).not.toBe(first[1]);
+  });
+});
+
+describe("a provider's note, as a row", () => {
+  const noteOf = (id: string, text: string, runId?: string): ChatItem =>
+    agentText(id, text, runId, { notice: true } as never);
+
+  /**
+   * A retry or a picture a model could not read belongs to the run that raised it. Hoisted, it cut
+   * the group in two and stood alone between the folds; folded with the work, it is one line of the
+   * spine the reader opens if he wants it (owner, 2026-12-01: "pourquoi c'est pas un item comme les
+   * autres ?").
+   */
+  test('joins the run it carries instead of cutting it', () => {
+    const rows = buildRows([
+      userText('u'),
+      tool('t1', 'r1'),
+      noteOf('n1', '[retry] p/a failed; trying again in 30s.', 'r1'),
+      tool('t2', 'r1'),
+    ]);
+    expect(rows.map(labelOfRow)).toEqual(['u', 'g:r1+foot']);
+    const group = rows[1] as Extract<ChatRow, { kind: 'group' }>;
+    expect(group.items.map(item => item.id)).toEqual(['t1', 'n1', 't2']);
+  });
+
+  /**
+   * The note the server only ever sent live: a sub-agent's retry, delivered after the turn that
+   * started it had answered. It arrived with no run id, so it drew as a bare row under everything --
+   * the row the owner could not fold away and the reload dropped.
+   */
+  test('adopts the run it was written between, so it never stands alone', () => {
+    const rows = buildRows([userText('u'), tool('t1', 'r1'), noteOf('n1', '[vision] 1 image not attached.')]);
+    expect(rows.map(labelOfRow)).toEqual(['u', 'g:r1+foot']);
+    const group = rows[1] as Extract<ChatRow, { kind: 'group' }>;
+    expect(group.items.map(item => item.id)).toEqual(['t1', 'n1']);
+  });
+
+  test('a note of a run that is still writing keeps the group open, and folds with it once done', () => {
+    const live = buildRows([userText('u'), tool('t1', 'r1'), noteOf('n1', '[retry] again in 60s.')]);
+    const group = live[1] as Extract<ChatRow, { kind: 'group' }>;
+    expect(group.run.status).toBe('done');
+    expect(group.items).toHaveLength(2);
   });
 });
