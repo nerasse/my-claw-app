@@ -118,13 +118,13 @@ jobs:
         run: |
           count="$(git rev-list --count HEAD)"
           base="$(sed -n 's/.*versionName[^"]*"\([^"]*\)".*/\1/p' app/build.gradle | head -1)"
-          ./gradlew assembleRelease "-PversionCode=${count}" "-PversionName=${base}-nightly.${count}"
+          ./gradlew assembleGithubRelease "-PversionCode=${count}" "-PversionName=${base}-nightly.${count}"
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: apk
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          path: android/app/build/outputs/apk/github/release/app-github-release-unsigned.apk
           if-no-files-found: error
 
   publish:

@@ -205,6 +205,7 @@ jest.mock('./src/core/nativeBridge', () => ({
     restoreKeyboardFocus: jest.fn(),
     getExitInfo: jest.fn(() => Promise.resolve({ versionName: '0.0.1-test', exits: [] })),
     getAppVersion: jest.fn(() => Promise.resolve('0.0.1-test')),
+    appStore: jest.fn(() => Promise.resolve('github')),
     getNetworkType: jest.fn(() => Promise.resolve('wifi')),
     canInstallApk: jest.fn(() => Promise.resolve(true)),
     openUnknownSourcesSettings: jest.fn(),

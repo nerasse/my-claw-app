@@ -17,11 +17,14 @@ import { keyLayerProps } from '../core/keyNav';
 export function AppUpdateModal({
   phase,
   currentVersion,
+  storeManaged,
   onPrimary,
   onDismiss,
 }: {
   phase: AppUpdatePhase;
   currentVersion: string | null;
+  /** An fdroid build: no primary action, the body says the store owns the update. */
+  storeManaged: boolean;
   /** Download, install, or retry: what the phase makes the obvious next step. */
   onPrimary: () => void;
   onDismiss: () => void;
@@ -63,7 +66,9 @@ export function AppUpdateModal({
           : 'Update available';
 
   const body =
-    phase.kind === 'available'
+    phase.kind === 'available' && storeManaged
+      ? `Version ${phase.version} is available. F-Droid delivers it: open your F-Droid client and update from there.`
+    : phase.kind === 'available'
       ? `Version ${phase.version} is available (${formatMb(phase.apkSize)}).`
       : phase.kind === 'downloading'
         ? `Version ${phase.version} · ${Math.round(progress * 100)}% of ${formatMb(total)}`
@@ -99,7 +104,7 @@ export function AppUpdateModal({
             accessibilityLabel="Dismiss update">
             <Text style={styles.ghostText}>{busy ? 'Hide' : 'Later'}</Text>
           </Pressable>
-          {busy ? null : (
+          {busy || (storeManaged && phase.kind === 'available') ? null : (
             <Pressable
               style={styles.primary}
               onPress={onPrimary}

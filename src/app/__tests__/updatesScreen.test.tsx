@@ -39,6 +39,7 @@ function byLabel(tree: ReactTestRenderer.ReactTestRenderer, label: string) {
 
 function render(props: {
   appUpdatePhase: AppUpdatePhase;
+  storeManaged?: boolean;
   onAppUpdateRestart?: () => void;
   updateChannel?: UpdateChannelChoice;
   onUpdateChannelChange?: (value: UpdateChannelChoice) => void;
@@ -53,6 +54,7 @@ function render(props: {
         appVersion="0.6.152"
         updatePhase={updatePhase}
         appUpdatePhase={props.appUpdatePhase}
+        storeManaged={props.storeManaged ?? false}
         now={0}
         updateOnMobileData={false}
         onUpdateOnMobileDataChange={() => {}}
@@ -108,6 +110,19 @@ describe('UpdatesScreen', () => {
       nightly[0]!.props.onPress();
     });
     expect(onUpdateChannelChange).toHaveBeenCalledWith('nightly');
+  });
+
+  it('a store build checks and tells, and hides every self-update control', () => {
+    const tree = render({
+      appUpdatePhase: { kind: 'available', version: '0.6.258', apkSize: 47_000_000 },
+      storeManaged: true,
+    });
+    expect(texts(tree).join('|')).toContain('your F-Droid client delivers the update');
+    expect(texts(tree).join('|')).toContain('Check again');
+    // A store build cannot download, cannot install, cannot pick a channel the store ignores.
+    expect(byLabel(tree, 'Update channel Nightly').length).toBe(0);
+    expect(texts(tree).join('|')).not.toContain('Download on mobile data');
+    expect(texts(tree).join('|')).not.toContain('tap Install');
   });
 
   it('hides the server channel section until the server has answered', () => {

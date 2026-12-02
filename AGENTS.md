@@ -92,9 +92,9 @@ scripts/bump-version.sh X.Y.Z                   # versionName + package.json + v
 git push origin main                             # BEFORE release.sh
 
 export JAVA_HOME=~/.sdkman/candidates/java/current ANDROID_HOME=~/android-sdk
-(cd android && ./gradlew assembleRelease --no-daemon)   # cold ~15 min, incremental ~25 s
+(cd android && ./gradlew assembleGithubRelease --no-daemon)   # cold ~15 min, incremental ~25 s
 bash scripts/build-web.sh && tar -czf dist-web.tar.gz -C dist-web .
-bash scripts/release.sh v<v> android/app/build/outputs/apk/release/app-release-unsigned.apk dist-web.tar.gz
+bash scripts/release.sh v<v> android/app/build/outputs/apk/github/release/app-github-release-unsigned.apk dist-web.tar.gz
 fj release view v<v>                             # APK + dist-web.tar.gz
 ```
 

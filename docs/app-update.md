@@ -19,6 +19,19 @@ docs/auto-update.md in the server repo). The Settings page offers three choices:
 (`0.6.253-nightly.1094`) orders against stable versions and other nightlies in
 `compareVersions`: newer than its base, older than the next stable, ordered by its count.
 
+## Store builds (the `fdroid` flavor)
+
+The same sources build two lineages (Gradle flavors, dimension `store`): `github`, which CI
+builds and signs, and `fdroid`, which F-Droid's build server rebuilds and signs with its own
+key. The flavors are identical except `BuildConfig.APP_STORE`, exposed to JS by the bridge
+(`deviceBridge.appStore()`, core/appStore.ts).
+
+A store build does not replace itself: the updater keeps the version check (the modal and the
+Updates page say what the relay sees, and that the store may lag a few days) but never downloads
+or installs, hides the channel picker and the mobile-data switch, and checks stable only. Every
+install and update comes from the store's client. A user cannot cross the lineages without a
+reinstall: the signatures differ, Android refuses the install.
+
 ## The staged file
 
 `filesDir`, not `cacheDir`: the system reclaims the cache under disk pressure, and a download that

@@ -21,6 +21,8 @@ export function UpdatesScreen({
   appVersion,
   updatePhase,
   appUpdatePhase,
+  /** An fdroid build: the store owns the install, this page only checks and tells. */
+  storeManaged,
   now,
   updateOnMobileData,
   onUpdateOnMobileDataChange,
@@ -40,6 +42,8 @@ export function UpdatesScreen({
   updatePhase: UpdatePhase;
   /** Everything the app update card knows, decided in core/appUpdate.ts. */
   appUpdatePhase: AppUpdatePhase;
+  /** An fdroid build: the store owns the install, this page only checks and tells. */
+  storeManaged: boolean;
   /** Ticks once a second while an update runs, and only then: the clock has one owner. */
   now: number;
   /** Auto-download the app update on mobile data (off = wifi only). */
@@ -119,7 +123,9 @@ export function UpdatesScreen({
         ) : null}
       </Section>
 
-      {/* A browser cannot install an APK over itself: the web updates with the server. */}
+      {/* A browser cannot install an APK over itself: the web updates with the server. An fdroid
+          build cannot either: the store owns every install, so the page keeps the check (it says
+          what the relay sees) and hides the self-update controls. */}
       {appUpdateSupported ? (
         <Section title={appVersion ? `app · ${appVersion}` : 'app'}>
           <Pressable
@@ -129,9 +135,19 @@ export function UpdatesScreen({
             accessibilityRole="button"
             accessibilityState={{ disabled: !connected || appUpdating, busy: appUpdating }}
             accessibilityLabel="Update the app">
-            <Text style={styles.buttonText}>{appUpdateLabel(appUpdatePhase)}</Text>
+            <Text style={styles.buttonText}>
+              {storeManaged && appUpdatePhase.kind === 'available'
+                ? 'Check again'
+                : appUpdateLabel(appUpdatePhase)}
+            </Text>
           </Pressable>
-          <Text style={styles.hint}>{appUpdateHint(appUpdatePhase, connected)}</Text>
+          <Text style={styles.hint} numberOfLines={3}>
+            {storeManaged
+              ? 'your F-Droid client delivers the update · this check says what the server sees, the store may lag a few days'
+              : appUpdateHint(appUpdatePhase, connected)}
+          </Text>
+          {storeManaged ? null : (
+            <>
           {/* A stalled transfer holds for the native read timeout, ten minutes of a frozen
               progress: the restart is the way out, and it is the owner's (2026-10-15). */}
           {appUpdatePhase.kind === 'downloading' ? (
@@ -207,6 +223,8 @@ export function UpdatesScreen({
                 ? 'builds of main, for testing ahead of the releases'
                 : 'tagged releases only'}
           </Text>
+          </>
+          )}
         </Section>
       ) : null}
       {channelSheet && serverChannel.channel !== null ? (

@@ -8,7 +8,7 @@ set -euo pipefail
 # The web bundle rides along when it is built: the server pulls it with `myclaw web install`,
 # and a release without it leaves the browser client pinned to the previous version.
 # Usage: scripts/release.sh <version> <apk-path> [web-tarball]
-#   scripts/release.sh v0.2.16 android/app/build/outputs/apk/release/app-release.apk dist-web.tar.gz
+#   scripts/release.sh v0.2.16 android/app/build/outputs/apk/github/release/app-github-release-unsigned.apk dist-web.tar.gz
 
 if [[ "$#" -lt 2 || "$#" -gt 3 ]]; then
   echo "usage: $0 <version> <apk-path> [web-tarball]" >&2

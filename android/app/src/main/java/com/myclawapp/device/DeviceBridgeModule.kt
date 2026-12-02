@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
+import com.myclawapp.BuildConfig
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInfo
@@ -1550,6 +1551,16 @@ class DeviceBridgeModule(private val reactContext: ReactApplicationContext) : Re
   @ReactMethod
   fun getAppVersion(promise: Promise) {
     promise.resolve(versionName())
+  }
+
+  /**
+   * The store flavor this APK was built for ("github" or "fdroid"). A compile-time constant, not
+   * a detection: the fdroid flavor is built and signed by F-Droid's server, and the JS side uses
+   * the answer to stand the in-app updater down (the store owns every install and update).
+   */
+  @ReactMethod
+  fun appStore(promise: Promise) {
+    promise.resolve(BuildConfig.APP_STORE)
   }
 
   /**

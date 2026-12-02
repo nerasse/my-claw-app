@@ -195,6 +195,8 @@ export interface DeviceBridgeNative {
   }>;
   /** The running build's version name ("0.2.78"). */
   getAppVersion(): Promise<string>;
+  /** The store flavor this APK was built for ("github" or "fdroid"); "github" when absent. */
+  appStore(): Promise<string>;
   /** "wifi" | "mobile" | "other", for the auto-download policy. */
   getNetworkType(): Promise<string>;
   /** Android 8+ opt-in for sideloaded installs; false until the user grants it. */
@@ -394,6 +396,7 @@ export const deviceBridge: DeviceBridgeNative = {
   getExitInfo: () =>
     native?.getExitInfo() ?? Promise.resolve({ versionName: '', exits: [] }),
   getAppVersion: () => native?.getAppVersion() ?? Promise.resolve(''),
+  appStore: () => native?.appStore() ?? Promise.resolve('github'),
   getNetworkType: () => native?.getNetworkType() ?? Promise.resolve('other'),
   canInstallApk: () => native?.canInstallApk() ?? Promise.resolve(false),
   openUnknownSourcesSettings: () => native?.openUnknownSourcesSettings(),

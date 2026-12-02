@@ -196,6 +196,7 @@ import type { WsStatusPayload } from '../core/types';
 import { reduceUpdate, type UpdatePhase } from '../core/serverUpdate';
 import { appUpdateAsks, appUpdateDecision, reduceAppUpdate, type AppUpdatePhase } from '../core/appUpdate';
 import { appUpdateRuntime, appUpdateSupported } from '../core/appUpdateRuntime';
+import { hydrateAppStore, useAppStore } from '../core/appStore';
 import { playAlertSound } from '../core/alertSound';
 import { resetToolOutputAsks } from '../core/toolOutput';
 import { dropReasoningAsks, knownReasoning } from '../core/reasoningFetch';
@@ -761,6 +762,8 @@ export function AppShell(): React.JSX.Element {
    * into an install IS the next one (owner, 2026-09-15). Settings always shows the card.
    */
   const [appUpdateDismissed, setAppUpdateDismissed] = useState<string | null>(null);
+  /** An fdroid build never replaces itself: the store owns the install, the updater stands down. */
+  const storeManaged = useAppStore() === 'fdroid';
   const dismissAppUpdate = useCallback(() => {
     setAppUpdateDismissed(appUpdateDecision(appUpdatePhaseRef.current));
   }, []);
@@ -1810,6 +1813,7 @@ export function AppShell(): React.JSX.Element {
       .getAppVersion()
       .then(version => setAppVersion(version || null))
       .catch(() => {});
+    hydrateAppStore();
     connection
       .pendingCount()
       .then(setPending)
@@ -2889,6 +2893,20 @@ export function AppShell(): React.JSX.Element {
 
   const runAppUpdate = useCallback(() => {
     if (!appUpdateSupported) return;
+    // A store build never downloads: the tap re-checks what the relay sees, and the modal it
+    // may open says where the update lives instead of offering a download.
+    if (storeManaged) {
+      setAppUpdatePhase({ kind: 'checking' });
+      appUpdateRuntime
+        .check(mediaBase, deviceInfo, 'stable')
+        .then(result => {
+          setAppUpdatePhase(prev =>
+            reduceAppUpdate(prev, { type: 'checked', result, current: appVersion ?? '' }),
+          );
+        })
+        .catch(() => {});
+      return;
+    }
     // A stale closure must never re-download what the auto-download already staged: read the
     // ref, and ignore taps that land while a transfer or an install is already in flight.
     const state = appUpdatePhaseRef.current;
@@ -2923,7 +2941,7 @@ export function AppShell(): React.JSX.Element {
         setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'checked', result, current }));
       })
       .catch(() => {});
-  }, [mediaBase, deviceInfo, appVersion, channelOverride, downloadAppUpdate, installAppUpdate]);
+  }, [mediaBase, deviceInfo, appVersion, channelOverride, downloadAppUpdate, installAppUpdate, storeManaged]);
 
   const openAppUpdateInstallSettings = useCallback(() => {
     appUpdateRuntime.openInstallSettings();
@@ -2965,6 +2983,7 @@ export function AppShell(): React.JSX.Element {
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const maybeAutoDownload = async (version: string, apkSize: number) => {
+      if (storeManaged) return;
       if (transferId) return;
       // Already staged or installing: nothing to download. The check may fire again while the
       // APK sits on disk, and re-downloading it is what turned Install back into Get it.
@@ -3004,7 +3023,9 @@ export function AppShell(): React.JSX.Element {
     };
 
     const check = async () => {
-      const result = await appUpdateRuntime.check(mediaBase, deviceInfo, channelOverride);
+      // The store only ever carries tagged releases: a nightly the relay reports is a version
+      // this build could not install even if it downloaded it.
+      const result = await appUpdateRuntime.check(mediaBase, deviceInfo, storeManaged ? 'stable' : channelOverride);
       if (cancelled) return;
       // A check that cannot reach the relay is not worth an error card at every boot: retry
       // quietly with backoff, and only surface something once the relay answered. The manual
@@ -3056,7 +3077,7 @@ export function AppShell(): React.JSX.Element {
       clearInterval(timer);
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [status.state, mediaBase, deviceInfo, appVersion, updateOnMobileData, channelOverride]);
+  }, [status.state, mediaBase, deviceInfo, appVersion, updateOnMobileData, channelOverride, storeManaged]);
 
   // The install outcome listener lives outside the connection gate: the answer can arrive right
   // after a cold start, while the socket is still reconnecting, and dropping it would strand the
@@ -4832,6 +4853,7 @@ export function AppShell(): React.JSX.Element {
                 appVersion={appVersion}
                 updatePhase={updatePhase}
                 appUpdatePhase={appUpdatePhase}
+                storeManaged={storeManaged}
                 now={updateNow}
                 updateOnMobileData={updateOnMobileData}
                 onUpdateOnMobileDataChange={value => {
@@ -5940,6 +5962,7 @@ export function AppShell(): React.JSX.Element {
         <AppUpdateModal
           phase={appUpdatePhase}
           currentVersion={appVersion}
+          storeManaged={storeManaged}
           onPrimary={runAppUpdate}
           onDismiss={dismissAppUpdate}
         />

@@ -55,7 +55,7 @@ apksigner rotate --out android/app/signing/lineage.bin \
 
 ### Who signs
 
-Not Gradle. The `release` build type has **no** `signingConfig`, so `assembleRelease` emits
+Not Gradle. The `release` build type has **no** `signingConfig`, so `assembleGithubRelease` emits
 `app-release-unsigned.apk`, which cannot be installed. A keystore Gradle can read is a keystore
 this repository can leak, and that is the mistake being undone. `scripts/release.sh` signs, and it
 is the only thing that does.
@@ -112,9 +112,9 @@ Unchanged apart from the keystore having to be reachable. The vault must be unlo
 
 ```sh
 export JAVA_HOME=~/.sdkman/candidates/java/current ANDROID_HOME=~/android-sdk
-(cd android && ./gradlew assembleRelease --no-daemon)
+(cd android && ./gradlew assembleGithubRelease --no-daemon)
 bash scripts/build-web.sh && tar -czf dist-web.tar.gz -C dist-web .
-bash scripts/release.sh v<v> android/app/build/outputs/apk/release/app-release-unsigned.apk dist-web.tar.gz
+bash scripts/release.sh v<v> android/app/build/outputs/apk/github/release/app-github-release-unsigned.apk dist-web.tar.gz
 ```
 
 Verifying what was published:

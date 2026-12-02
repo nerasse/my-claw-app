@@ -82,10 +82,31 @@ def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
     ndkVersion rootProject.ext.ndkVersion
+    // AGP 8 leaves buildConfig off: BuildConfig.APP_STORE (the store flavor the JS side
+    // reads to stand the updater down) needs the generated class.
+    buildFeatures {
+        buildConfig true
+    }
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "com.myclawapp"
+    // The store dimension. `github` is the lineage this repository ships: its APK is built and
+    // signed by our CI, and the in-app updater replaces the app itself. `fdroid` exists for
+    // F-Droid's build server, which rebuilds the same sources and signs with its own key: the
+    // in-app updater stands down (BuildConfig.APP_STORE drives the JS side) and every install
+    // and update comes from the store. Keep `github` first: it is the flavor CI builds.
+    flavorDimensions = ["store"]
+    productFlavors {
+        github {
+            dimension "store"
+            buildConfigField "String", "APP_STORE", '"github"'
+        }
+        fdroid {
+            dimension "store"
+            buildConfigField "String", "APP_STORE", '"fdroid"'
+        }
+    }
     defaultConfig {
         applicationId "com.myclawapp"
         minSdkVersion rootProject.ext.minSdkVersion
