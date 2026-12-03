@@ -44,6 +44,11 @@ export function useAppStore(): AppStore {
   return useSyncExternalStore(subscribe, getAppStore);
 }
 
+/** A test hook: place the build in a store lineage without the bridge. */
+export function setAppStoreForTest(next: AppStore): void {
+  set(next);
+}
+
 /** A test hook: the store holds module state and must not leak across files. */
 export function resetAppStore(): void {
   store = Platform.OS === 'android' ? 'github' : 'web';

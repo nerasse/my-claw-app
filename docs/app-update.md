@@ -32,6 +32,11 @@ or installs, hides the channel picker and the mobile-data switch, and checks sta
 install and update comes from the store's client. A user cannot cross the lineages without a
 reinstall: the signatures differ, Android refuses the install.
 
+A store build also ships no proprietary scanner: the recipe builds it with
+`-Pexpo.camera.barcode-scanner-enabled=false`, which turns expo-camera's ML Kit dependencies into
+`compileOnly` (nothing proprietary is packaged). The pairing QR scan is hidden on those builds and
+the typed code is the route; the github flavor keeps the scan.
+
 ## The staged file
 
 `filesDir`, not `cacheDir`: the system reclaims the cache under disk pressure, and a download that

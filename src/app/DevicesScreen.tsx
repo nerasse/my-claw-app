@@ -9,6 +9,7 @@ import { ActionSheet } from '../components/ActionSheet';
 import { TrashIcon } from '../components/icons';
 import { PairScanner } from '../components/PairScanner';
 import { scannerSupported } from '../core/platform';
+import { useAppStore } from '../core/appStore';
 import { CloseButton } from '../components/CloseButton';
 import { useDismissKeyboard } from '../core/keyboard';
 import { SvgXml } from 'react-native-svg';
@@ -60,6 +61,8 @@ export function DevicesScreen({
   useDismissKeyboard();
   const { scrollProps, indicator } = useScrollIndicator();
   const state = useDevices();
+  /** A store build ships no proprietary scanner: approvals go through the typed code. */
+  const canScan = scannerSupported && useAppStore() !== 'fdroid';
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [confirming, setConfirming] = useState<DeviceRecord | null>(null);
@@ -258,7 +261,7 @@ export function DevicesScreen({
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Approve a request</Text>
             <Text style={styles.hint}>
-              {scannerSupported
+              {canScan
                 ? 'The new device shows a code and three digits: scan or type the code, then check the digits.'
                 : 'The new device shows a code and three digits: type the code, then check the digits.'}
             </Text>
@@ -270,7 +273,7 @@ export function DevicesScreen({
                 }}
                 onClose={() => setScanning(false)}
               />
-            ) : scannerSupported ? (
+            ) : canScan ? (
               <Pressable
                 style={styles.button}
                 onPress={() => setScanning(true)}

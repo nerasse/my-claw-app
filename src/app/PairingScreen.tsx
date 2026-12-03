@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { PairScanner } from '../components/PairScanner';
 import { scannerSupported } from '../core/platform';
+import { useAppStore } from '../core/appStore';
 import { isValidServerUrl } from '../core/serverUrl';
 import { pairingStatus, startPairing, cancelPairing, onPairingStatus, requestAccess, type PairingStatus } from '../core/pairingClient';
 import { BackButton, headerStyle } from '../components/BackButton';
@@ -50,6 +51,8 @@ export function PairingScreen({
   unknownDevice?: boolean;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
+  /** A store build ships no proprietary scanner: pairing goes through the typed code. */
+  const canScan = scannerSupported && useAppStore() !== 'fdroid';
   const [code, setCode] = useState('');
   const [scanning, setScanning] = useState(false);
   const [started, setStarted] = useState(false);
@@ -113,7 +116,9 @@ export function PairingScreen({
             <View style={styles.card}>
               <Text style={styles.cardTitle}>With an invitation</Text>
               <Text style={styles.hint}>
-                Ask someone who uses this my-claw to open Settings, Devices, Add a device. Then scan the QR it shows.
+                {canScan
+                  ? 'Ask someone who uses this my-claw to open Settings, Devices, Add a device. Then scan the QR it shows.'
+                  : 'Ask someone who uses this my-claw to open Settings, Devices, Add a device. Then type the code it shows.'}
               </Text>
               <Text style={styles.hint}>On the server itself, `myclaw setup` prints one too.</Text>
             </View>
@@ -130,7 +135,7 @@ export function PairingScreen({
                 }}
                 onClose={() => setScanning(false)}
               />
-            ) : scannerSupported ? (
+            ) : canScan ? (
               <Pressable
                 style={styles.button}
                 onPress={() => setScanning(true)}
