@@ -1,0 +1,1 @@
+New install avenues in the works: this version builds for app stores (F-Droid) as well as GitHub. A store build checks for updates and tells you, but lets the store install them. No behaviour change for GitHub installs: the same updater, channels and nightlies as before.

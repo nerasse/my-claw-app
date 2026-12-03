@@ -118,8 +118,8 @@ android {
         // scripts/bump-version.sh: a build outside CI (F-Droid's build server, a plain local
         // checkout) carries the same code as the CI build of the same tag, and F-Droid's update
         // check extracts it from this line. The release workflow refuses a stale literal.
-        versionCode project.findProperty('versionCode')?.toInteger() ?: 1117
-        versionName project.findProperty('versionName') ?: "0.6.257"
+        versionCode project.findProperty('versionCode')?.toInteger() ?: 1122
+        versionName project.findProperty('versionName') ?: "0.6.258"
     }
     // Debug only. The release key is never here: a keystore Gradle can read is a keystore the
     // repository can leak, and this one shipped every release signed with the React Native
