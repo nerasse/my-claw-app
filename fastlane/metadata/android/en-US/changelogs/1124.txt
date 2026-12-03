@@ -1,0 +1,1 @@
+App builds for app stores (F-Droid) no longer ship the proprietary barcode library: pairing uses the typed invitation code on those builds. GitHub installs keep the QR scan and update exactly as before.
