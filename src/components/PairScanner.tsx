@@ -1,8 +1,23 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import type * as ExpoCamera from 'expo-camera';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 import { serverFromClaimUrl } from '../core/serverUrl';
+
+/**
+ * The camera is a store-build casualty: its scanner is the one piece of the app that drags in
+ * proprietary code, so those builds ship without the native module and this require throws there
+ * (requireNativeComponent fires at import, not at render). The scanner is never mounted on those
+ * builds (PairingScreen and DevicesScreen gate on canScan), but the module itself is imported
+ * unconditionally, so the require has to tolerate the absence instead of crashing the app at boot.
+ */
+let CameraView: typeof ExpoCamera.CameraView | null = null;
+let useCameraPermissions: typeof ExpoCamera.useCameraPermissions | null = null;
+try {
+  ({ CameraView, useCameraPermissions } = require('expo-camera') as typeof ExpoCamera);
+} catch {
+  // absent on store builds; PairScanner is never mounted there
+}
 
 /**
  * The pairing QR scanner.
@@ -29,8 +44,12 @@ export function PairScanner({
   onClose: () => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
-  const [permission, requestPermission] = useCameraPermissions();
   const [rejected, setRejected] = useState(false);
+  // The hook cannot run when the module is absent: the require happens at module scope, and a
+  // stand-in keeps the call unconditional, so the hook order is the same on every build lineage.
+  const usePermissions: typeof ExpoCamera.useCameraPermissions = useCameraPermissions
+    ?? ((() => [null, undefined, undefined]) as unknown as typeof ExpoCamera.useCameraPermissions);
+  const [permission, requestPermission] = usePermissions();
   // A camera fires the same barcode many times a second; the first one wins and the rest are
   // dropped, or the owner gets a dozen lookups for one scan.
   const handled = useRef(false);
@@ -49,7 +68,7 @@ export function PairScanner({
     [onCode],
   );
 
-  if (!permission) return <View style={styles.root} />;
+  if (!CameraView || !permission) return <View style={styles.root} />;
 
   if (!permission.granted) {
     return (

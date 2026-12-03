@@ -50,7 +50,9 @@ function render(): ReactTestRenderer.ReactTestRenderer {
 }
 
 afterEach(() => {
-  resetAppStore();
+  ReactTestRenderer.act(() => {
+    resetAppStore();
+  });
 });
 
 describe('PairingScreen on a store build', () => {
@@ -61,7 +63,9 @@ describe('PairingScreen on a store build', () => {
   });
 
   it('a store build hides the scan and points at the typed code', () => {
-    setAppStoreForTest('fdroid');
+    ReactTestRenderer.act(() => {
+      setAppStoreForTest('fdroid');
+    });
     const tree = render();
     expect(hasScanButton(tree)).toBe(false);
     expect(texts(tree).join('|')).toContain('type the code it shows');
