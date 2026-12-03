@@ -51,8 +51,9 @@ export function PairingScreen({
   unknownDevice?: boolean;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
+  const appStore = useAppStore();
   /** A store build ships no proprietary scanner: pairing goes through the typed code. */
-  const canScan = scannerSupported && useAppStore() !== 'fdroid';
+  const canScan = scannerSupported && appStore !== 'fdroid';
   const [code, setCode] = useState('');
   const [scanning, setScanning] = useState(false);
   const [started, setStarted] = useState(false);

@@ -61,8 +61,9 @@ export function DevicesScreen({
   useDismissKeyboard();
   const { scrollProps, indicator } = useScrollIndicator();
   const state = useDevices();
+  const appStore = useAppStore();
   /** A store build ships no proprietary scanner: approvals go through the typed code. */
-  const canScan = scannerSupported && useAppStore() !== 'fdroid';
+  const canScan = scannerSupported && appStore !== 'fdroid';
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [confirming, setConfirming] = useState<DeviceRecord | null>(null);
