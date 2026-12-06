@@ -44,14 +44,43 @@ public port, and there is no hosted account in the middle.
 
 ## Install
 
-Android: download the APK from [releases](https://github.com/nerasse/my-claw-app/releases/latest)
-and open it. The server prints a pairing code, a link and a QR code at the end of its install; the
-app scans the QR or takes the code.
+The server first: Linux x86_64, Debian or Ubuntu. The installer adds Bun, Chromium, ffmpeg and the
+systemd units, and needs sudo once.
 
-Web: the server serves the client itself. Open the link the installer printed, in any browser on the
-same network or through your tunnel.
+```bash
+V=$(curl -fsSL https://api.github.com/repos/nerasse/my-claw/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4 | sed 's/^v//')
+curl -fsSLO "https://github.com/nerasse/my-claw/releases/download/v$V/my-claw-$V-linux-x64.tar.gz"
+tar xzf "my-claw-$V-linux-x64.tar.gz"
+sudo "my-claw-$V-linux-x64/packaging/install.sh"
+```
 
-Updates arrive with the server, every 15 minutes, or by installing a newer APK.
+It ends with a pairing code, a link and a QR code. Open the link and the client asks for the first
+model, voice and services: that is the web client, served by your own server.
+
+### Android
+
+Three ways in, depending on how much you want to think about updates.
+
+**Obtainium** (recommended): install [Obtainium](https://github.com/ImranR98/Obtainium), then paste
+`https://github.com/nerasse/my-claw-app` as a source. It follows this repository's releases and
+installs them for you, with the same signature, so updates keep working across versions. The
+nightly channel works there too.
+
+**Plain APK**: download the APK from
+[releases](https://github.com/nerasse/my-claw-app/releases/latest) and open it. The app updates
+itself from then on, through the server relay: stable or nightly, chosen in Settings, Updates.
+
+**F-Droid**: not available yet. The recipe builds and passes every check, but the repository
+requires an app to have been maintained for more than three months before inclusion; this project
+went public in November 2026, so the submission is planned for February 2027. Until then, the two
+ways above are the supported ones.
+
+Pairing is the same in every case: the server prints a code, a link and a QR code, the app scans the
+QR or takes the code. The F-Droid build, when it exists, will ship no proprietary code at all: its
+pairing goes through the typed code, because the QR scanner is the one proprietary piece the GitHub
+build carries (Google's ML Kit).
+
+The web client needs nothing installed: the server serves it, and it updates with the server.
 
 ## Under the hood
 

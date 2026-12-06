@@ -47,16 +47,44 @@ public, et il n'y a pas de compte hébergé au milieu.
 
 ## Installation
 
-Android : téléchargez l'APK depuis les
-[releases](https://github.com/nerasse/my-claw-app/releases/latest) et ouvrez-le. Le serveur affiche
-un code d'appairage, un lien et un QR code à la fin de son installation ; l'app scanne le QR ou
-prend le code.
+Le serveur d'abord : Linux x86_64, Debian ou Ubuntu. L'installateur ajoute Bun, Chromium, ffmpeg et
+les unités systemd, et demande sudo une fois.
 
-Web : le serveur sert le client lui-même. Ouvrez le lien affiché par l'installateur, dans n'importe
-quel navigateur sur le même réseau ou à travers votre tunnel.
+```bash
+V=$(curl -fsSL https://api.github.com/repos/nerasse/my-claw/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4 | sed 's/^v//')
+curl -fsSLO "https://github.com/nerasse/my-claw/releases/download/v$V/my-claw-$V-linux-x64.tar.gz"
+tar xzf "my-claw-$V-linux-x64.tar.gz"
+sudo "my-claw-$V-linux-x64/packaging/install.sh"
+```
 
-Les mises à jour arrivent avec le serveur, toutes les 15 minutes, ou en installant un APK plus
-récent.
+Il se termine par un code d'appairage, un lien et un QR code. Ouvrez le lien : le client demande le
+premier modèle, la voix et les services. C'est le client web, servi par votre propre serveur.
+
+### Android
+
+Trois voies, selon le temps que vous voulez consacrer aux mises à jour.
+
+**Obtainium** (recommandé) : installez [Obtainium](https://github.com/ImranR98/Obtainium), puis
+collez `https://github.com/nerasse/my-claw-app` comme source. Il suit les releases de ce dépôt et
+les installe pour vous, avec la même signature, donc les mises à jour continuent de fonctionner
+d'une version à l'autre. Le canal nightly marche aussi.
+
+**APK simple** : téléchargez l'APK depuis les
+[releases](https://github.com/nerasse/my-claw-app/releases/latest) et ouvrez-le. L'app se met à jour
+toute seule ensuite, via le relais du serveur : stable ou nightly, au choix dans Réglages, Mises à
+jour.
+
+**F-Droid** : pas encore disponible. La recette compile et passe tous les contrôles, mais le dépôt
+exige qu'une app soit maintenue depuis plus de trois mois avant inclusion ; ce projet est public
+depuis novembre 2026, la soumission est donc prévue pour février 2027. D'ici là, les deux voies
+ci-dessus sont celles qui sont prises en charge.
+
+L'appairage est le même dans tous les cas : le serveur affiche un code, un lien et un QR code, l'app
+scanne le QR ou prend le code. La version F-Droid, quand elle existera, n'embarquera aucun code
+propriétaire : son appairage passera par le code saisi, car le scanner QR est la seule pièce
+propriétaire que porte la version GitHub (ML Kit de Google).
+
+Le client web n'a rien à installer : le serveur le sert, et il se met à jour avec le serveur.
 
 ## Sous le capot
 
