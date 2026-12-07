@@ -1554,6 +1554,15 @@ class DeviceBridgeModule(private val reactContext: ReactApplicationContext) : Re
   }
 
   /**
+   * The running build's versionCode: the commit count it was cut from (CI injects it). A stable's
+   * name carries no count, and without it the nightly of the same commit read as an update.
+   */
+  @ReactMethod
+  fun getAppVersionCode(promise: Promise) {
+    promise.resolve(BuildConfig.VERSION_CODE)
+  }
+
+  /**
    * The store flavor this APK was built for ("github" or "fdroid"). A compile-time constant, not
    * a detection: the fdroid flavor is built and signed by F-Droid's server, and the JS side uses
    * the answer to stand the in-app updater down (the store owns every install and update).

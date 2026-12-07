@@ -195,6 +195,8 @@ export interface DeviceBridgeNative {
   }>;
   /** The running build's version name ("0.2.78"). */
   getAppVersion(): Promise<string>;
+  /** The running build's versionCode (its commit count); 0 when the native side cannot say. */
+  getAppVersionCode(): Promise<number>;
   /** The store flavor this APK was built for ("github" or "fdroid"); "github" when absent. */
   appStore(): Promise<string>;
   /** "wifi" | "mobile" | "other", for the auto-download policy. */
@@ -396,6 +398,8 @@ export const deviceBridge: DeviceBridgeNative = {
   getExitInfo: () =>
     native?.getExitInfo() ?? Promise.resolve({ versionName: '', exits: [] }),
   getAppVersion: () => native?.getAppVersion() ?? Promise.resolve(''),
+  // Optional call: the iOS module does not carry it.
+  getAppVersionCode: () => native?.getAppVersionCode?.() ?? Promise.resolve(0),
   appStore: () => native?.appStore() ?? Promise.resolve('github'),
   getNetworkType: () => native?.getNetworkType() ?? Promise.resolve('other'),
   canInstallApk: () => native?.canInstallApk() ?? Promise.resolve(false),

@@ -3,6 +3,7 @@ import {
   appUpdateDecision,
   appUpdateHint,
   appUpdateLabel,
+  comparableVersion,
   compareVersions,
   reduceAppUpdate,
   type AppUpdateEvent,
@@ -43,6 +44,47 @@ describe('compareVersions', () => {
     expect(compareVersions('0.6.253-nightly.1094', '0.6.254')).toBeLessThan(0);
     expect(compareVersions('0.6.253-nightly.1094', '0.6.253-nightly.1100')).toBeLessThan(0);
     expect(compareVersions('0.6.253-nightly.1100', '0.6.253-nightly.1094')).toBeGreaterThan(0);
+  });
+});
+
+describe('comparableVersion', () => {
+  it('gives a stable the count of the commit it was cut from', () => {
+    expect(comparableVersion('0.6.260', 1128)).toBe('0.6.260-nightly.1128');
+  });
+
+  it('leaves a nightly, an unknown code and an empty name as they are', () => {
+    expect(comparableVersion('0.6.260-nightly.1128', 1128)).toBe('0.6.260-nightly.1128');
+    expect(comparableVersion('0.6.260', 0)).toBe('0.6.260');
+    expect(comparableVersion('0.6.260', undefined)).toBe('0.6.260');
+    expect(comparableVersion('', 1128)).toBe('');
+  });
+});
+
+describe('a stable against the nightly of its own commit', () => {
+  // Measured 2026-12-07: 0.6.260 (versionCode 1128) on a server whose channel is nightly was
+  // offered 0.6.260-nightly.1128, downloaded 48 MB, and Android refused it (same versionCode).
+  const nightly = (version: string) => ({ ok: true, version, apkSize: 48_644_493 });
+
+  it('is up to date against the nightly of the same commit', () => {
+    const phase = run([
+      { type: 'checked', result: nightly('0.6.260-nightly.1128'), current: '0.6.260', currentCode: 1128 },
+    ]);
+    expect(phase).toEqual({ kind: 'uptodate', version: '0.6.260' });
+  });
+
+  it('still takes the next nightly and the next stable', () => {
+    expect(run([
+      { type: 'checked', result: nightly('0.6.260-nightly.1129'), current: '0.6.260', currentCode: 1128 },
+    ])).toEqual({ kind: 'available', version: '0.6.260-nightly.1129', apkSize: 48_644_493 });
+    expect(run([
+      { type: 'checked', result: nightly('0.6.261'), current: '0.6.260', currentCode: 1128 },
+    ])).toEqual({ kind: 'available', version: '0.6.261', apkSize: 48_644_493 });
+  });
+
+  it('keeps the old reading when the build cannot say its code', () => {
+    expect(run([
+      { type: 'checked', result: nightly('0.6.260-nightly.1128'), current: '0.6.260' },
+    ]).kind).toBe('available');
   });
 });
 

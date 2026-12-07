@@ -194,7 +194,7 @@ import { deviceBridge, deviceEvents } from '../core/nativeBridge';
 import type { OutgoingAttachment } from '../core/upload';
 import type { WsStatusPayload } from '../core/types';
 import { reduceUpdate, type UpdatePhase } from '../core/serverUpdate';
-import { appUpdateAsks, appUpdateDecision, reduceAppUpdate, type AppUpdatePhase } from '../core/appUpdate';
+import { appUpdateAsks, appUpdateDecision, comparableVersion, compareVersions, reduceAppUpdate, type AppUpdatePhase } from '../core/appUpdate';
 import { appUpdateRuntime, appUpdateSupported } from '../core/appUpdateRuntime';
 import { hydrateAppStore, useAppStore } from '../core/appStore';
 import { playAlertSound } from '../core/alertSound';
@@ -508,6 +508,8 @@ export function AppShell(): React.JSX.Element {
   }, [pairing.phase]);
   /** The running build's version name, read from the package once at boot. */
   const [appVersion, setAppVersion] = useState<string | null>(null);
+  /** The running build's versionCode (0 unknown): what tells a stable from its own nightly. */
+  const [appVersionCode, setAppVersionCode] = useState(0);
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   /** Bumped by Ctrl+K; the drawer's search field reads it and takes the caret. */
@@ -1809,9 +1811,13 @@ export function AppShell(): React.JSX.Element {
           reason: 'device-info',
         });
       });
-    deviceBridge
-      .getAppVersion()
-      .then(version => setAppVersion(version || null))
+    // Both in one render: the update check starts on the name, and a check run on the name alone
+    // would take the nightly of this very commit for an update.
+    Promise.all([deviceBridge.getAppVersion(), deviceBridge.getAppVersionCode().catch(() => 0)])
+      .then(([version, code]) => {
+        setAppVersionCode(code || 0);
+        setAppVersion(version || null);
+      })
       .catch(() => {});
     hydrateAppStore();
     connection
@@ -2901,7 +2907,7 @@ export function AppShell(): React.JSX.Element {
         .check(mediaBase, deviceInfo, 'stable')
         .then(result => {
           setAppUpdatePhase(prev =>
-            reduceAppUpdate(prev, { type: 'checked', result, current: appVersion ?? '' }),
+            reduceAppUpdate(prev, { type: 'checked', result, current: appVersion ?? '', currentCode: appVersionCode }),
           );
         })
         .catch(() => {});
@@ -2926,7 +2932,7 @@ export function AppShell(): React.JSX.Element {
       setAppUpdatePhase({ kind: 'checking' });
       (async () => {
         const result = await appUpdateRuntime.check(mediaBase, deviceInfo, channelOverride);
-        const next = reduceAppUpdate({ kind: 'idle' }, { type: 'checked', result, current: appVersion ?? '' });
+        const next = reduceAppUpdate({ kind: 'idle' }, { type: 'checked', result, current: appVersion ?? '', currentCode: appVersionCode });
         if (next.kind === 'available') await downloadAppUpdate(next.version, next.apkSize, true);
         else setAppUpdatePhase(next);
       })().catch(() => {});
@@ -2938,10 +2944,10 @@ export function AppShell(): React.JSX.Element {
       .check(mediaBase, deviceInfo)
       .then(result => {
         const current = appVersion ?? '';
-        setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'checked', result, current }));
+        setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'checked', result, current, currentCode: appVersionCode }));
       })
       .catch(() => {});
-  }, [mediaBase, deviceInfo, appVersion, channelOverride, downloadAppUpdate, installAppUpdate, storeManaged]);
+  }, [mediaBase, deviceInfo, appVersion, appVersionCode, channelOverride, downloadAppUpdate, installAppUpdate, storeManaged]);
 
   const openAppUpdateInstallSettings = useCallback(() => {
     appUpdateRuntime.openInstallSettings();
@@ -3043,8 +3049,10 @@ export function AppShell(): React.JSX.Element {
       if (disk.staged && result.ok && disk.version && disk.version === result.version) {
         // A staged file for the version we already run is a leftover of an install that
         // succeeded while the JS side never heard it (the process was replaced first). Offering
-        // it would send the user to install what they already have. Drop it and carry on.
-        if (disk.version === current) {
+        // it would send the user to install what they already have. Drop it and carry on. Same
+        // for a file that is not newer than this build -- the nightly of the commit a stable was
+        // cut from, staged before the comparison knew the count: Android refuses it at install.
+        if (disk.version === current || compareVersions(disk.version, comparableVersion(current, appVersionCode)) <= 0) {
           await appUpdateRuntime.clearStaged().catch(() => {});
         } else {
           setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'stagedFound', version: disk.version }));
@@ -3057,13 +3065,13 @@ export function AppShell(): React.JSX.Element {
       }
       // The reducer refuses to reset an in-flight download/install; mirror that here for the
       // auto-download branch, which runs off its own computed state.
-      setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'checked', result, current }));
+      setAppUpdatePhase(prev => reduceAppUpdate(prev, { type: 'checked', result, current, currentCode: appVersionCode }));
       const afterCheck = appUpdatePhaseRef.current;
       if (afterCheck.kind !== 'ready' && afterCheck.kind !== 'installing' && afterCheck.kind !== 'downloading') {
         // The reducer is the one judge of what a check means here: an error that still has the
         // APK staged becomes `ready` (install, no download); anything else becomes `available`
         // and may auto-download on wifi.
-        const after = reduceAppUpdate(afterCheck, { type: 'checked', result, current });
+        const after = reduceAppUpdate(afterCheck, { type: 'checked', result, current, currentCode: appVersionCode });
         if (after.kind === 'available') {
           maybeAutoDownload(after.version, after.apkSize);
         }
@@ -3077,7 +3085,7 @@ export function AppShell(): React.JSX.Element {
       clearInterval(timer);
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [status.state, mediaBase, deviceInfo, appVersion, updateOnMobileData, channelOverride, storeManaged]);
+  }, [status.state, mediaBase, deviceInfo, appVersion, appVersionCode, updateOnMobileData, channelOverride, storeManaged]);
 
   // The install outcome listener lives outside the connection gate: the answer can arrive right
   // after a cold start, while the socket is still reconnecting, and dropping it would strand the

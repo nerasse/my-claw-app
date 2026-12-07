@@ -175,6 +175,7 @@ export interface DeviceBridgeNative {
     exits: { reason: string; at: number; status: number; description: string }[];
   }>;
   getAppVersion(): Promise<string>;
+  getAppVersionCode(): Promise<number>;
   appStore(): Promise<string>;
   getNetworkType(): Promise<string>;
   canInstallApk(): Promise<boolean>;
@@ -857,6 +858,7 @@ export const deviceBridge: DeviceBridgeNative = {
   },
   getExitInfo: () => Promise.resolve({ versionName: '', exits: [] }),
   getAppVersion: () => Promise.resolve('web'),
+  getAppVersionCode: () => Promise.resolve(0),
   appStore: () => Promise.resolve('web'),
   getNetworkType: () => Promise.resolve('other'),
   canInstallApk: () => Promise.resolve(false),

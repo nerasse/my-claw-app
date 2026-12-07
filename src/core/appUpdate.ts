@@ -29,7 +29,8 @@ export type AppUpdatePhase =
   | { kind: 'error'; message: string; staged?: string };
 
 export type AppUpdateEvent =
-  | { type: 'checked'; result: AppUpdateCheckResult; current: string }
+  /** `currentCode` is the running build's versionCode, see `comparableVersion`. */
+  | { type: 'checked'; result: AppUpdateCheckResult; current: string; currentCode?: number }
   | { type: 'downloadStarted'; version: string; apkSize: number }
   | { type: 'progress'; version: string; progress: number }
   | { type: 'downloadDone'; version: string }
@@ -52,10 +53,10 @@ export function reduceAppUpdate(phase: AppUpdatePhase, event: AppUpdateEvent): A
       if (phase.kind === 'downloading' || phase.kind === 'ready' || phase.kind === 'installing') {
         return phase;
       }
-      const { result, current } = event;
+      const { result, current, currentCode } = event;
       if (!result.ok) return { kind: 'error', message: result.error ?? 'check failed' };
       const latest = result.version ?? '';
-      if (!latest || compareVersions(latest, current) <= 0) {
+      if (!latest || compareVersions(latest, comparableVersion(current, currentCode)) <= 0) {
         return { kind: 'uptodate', version: current };
       }
       // An APK that failed to install is still on disk: a later tick must not send the user back
@@ -155,6 +156,20 @@ export function compareVersions(a: string, b: string): number {
     if (d !== 0) return Math.sign(d);
   }
   return 0;
+}
+
+/**
+ * The version a running build compares as. A stable's versionName carries no commit count, so the
+ * nightly cut from the very same commit (`0.6.260-nightly.1128` beside `0.6.260`, both versionCode
+ * 1128) read as newer: the phone downloaded 48 MB that Android then refused (a versionCode that
+ * does not move), and the dialog came back at every check (2026-12-07). A stable at count N is the
+ * nightly at count N, so it compares as one: the next nightly (N+1) and the next stable still win.
+ * A nightly already carries its count, and an unknown code (0, web, an older native side) leaves
+ * the name as it is.
+ */
+export function comparableVersion(version: string, versionCode?: number): string {
+  if (!versionCode || versionCode <= 0 || !version || /-nightly\./i.test(version)) return version;
+  return `${version}-nightly.${versionCode}`;
 }
 
 function parse(v: string): number[] {
