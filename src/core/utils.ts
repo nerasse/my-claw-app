@@ -24,10 +24,11 @@ export function httpOrigin(wsUrl: string, fallback = DEFAULT_HTTP_ORIGIN): strin
 
 /**
  * The same media URL, asked for a different rendering of it: `?view=text` for a document's words,
- * `?view=list` for an archive's entries. The separator is decided here because a native client's
- * URL already carries the device and its token, and the web's carries nothing.
+ * `?view=list` for an archive's entries, `?view=render` for a page that runs. The separator is
+ * decided here because a native client's URL already carries the ticket, and the web's carries
+ * nothing.
  */
-export function withView(url: string, view: 'text' | 'list'): string {
+export function withView(url: string, view: 'text' | 'list' | 'render'): string {
   return `${url}${url.includes('?') ? '&' : '?'}view=${view}`;
 }
 
@@ -65,8 +66,9 @@ export function viewerFor(
     case 'json':
     case 'csv':
       return 'code';
-    // A page gets a preview rather than its source: the sandboxed WebView, no scripts, and the
-    // server's own CSP behind it (2026-09-23).
+    // A page gets the artifact treatment rather than its source: the sandboxed WebView over the
+    // server's render view, scripts on and the CSP refusing 'self' behind it (2026-12-14). The
+    // source stays one tap away in the viewer itself.
     case 'html':
       return 'html';
     // Both travel as something the app can read: the server extracts a document's text and lists

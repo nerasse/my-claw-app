@@ -69,6 +69,9 @@ describe('withView', () => {
     expect(withView('http://host:8080/media/abc?device=p&token=t', 'list')).toBe(
       'http://host:8080/media/abc?device=p&token=t&view=list',
     );
+    expect(withView('http://host:8080/media/abc?ticket=t', 'render')).toBe(
+      'http://host:8080/media/abc?ticket=t&view=render',
+    );
   });
 });
 

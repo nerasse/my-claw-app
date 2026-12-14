@@ -1,23 +1,29 @@
 import { CloseIcon } from '../components/icons';
 /**
- * The Android host for a web page: a WebView with JavaScript off.
+ * The Android host for a web page: a WebView with JavaScript on, over the server's render view.
  *
- * The owner asked for a preview, not a way to run a document (2026-09-23). Two fences, on
- * purpose: `javaScriptEnabled={false}` here, and the `default-src 'none'` the server sends with
- * the page -- so a `<script>` in the file runs neither in this view nor in anything else that
- * opens the same URL. A page's own images and fonts are remote and stay blocked for the same
- * reason: a preview must not reach the network.
+ * A generated page is an artifact, not a listing: it renders as itself, scripts and all, the way
+ * a chart or a canvas from a CDN deserves (owner, 2026-12-14). The fence moved with it. The URL
+ * the WebView loads carries `?view=render`, whose CSP refuses `'self'` on every directive, so
+ * the page's code reaches the internet but never this origin's APIs; the credential in that URL
+ * is the read-only media ticket (`media-ticket.ts`), not the device token. A raw open of the same
+ * file, without the render view, still gets the `default-src 'none'` page of the old fence.
  *
- * `originWhitelist` is `['*']` because the document's own origin is the server's, and a redirect
- * inside it should not blank the view; nothing is loaded but that one URL.
+ * `originWhitelist` stays `['*']`: the document's origin is the server's and a redirect inside it
+ * must not blank the view. The source face of the toggle reads the same file as code.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { CodeEditor } from '../components/CodeEditor';
+import { DEFAULT_EDITOR_FONT_SIZE } from '../components/codeeditor/protocol';
+import { languageForFile } from '../components/codeeditor/document';
 import { DownloadControl } from '../components/DownloadControl';
+import { HtmlModeToggle } from '../components/HtmlModeToggle';
 import { FullscreenToggle, ViewerStage } from '../components/ViewerChrome';
-import { font, radius, space, type Palette, useThemedStyles } from '../theme';
 import { useDismissKeyboard } from '../core/keyboard';
+import { withView } from '../core/utils';
+import { font, radius, space, type Palette, useTheme, useThemedStyles } from '../theme';
 
 export function HtmlViewer({
   url,
@@ -34,8 +40,33 @@ export function HtmlViewer({
   onClose: () => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
+  const { dark } = useTheme();
   useDismissKeyboard();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [source, setSource] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
+
+  // The source face fetches the raw URL, not the render view: the text is the same either way,
+  // and the strict page's CSP cannot get in the way of a plain fetch.
+  useEffect(() => {
+    if (!source || text !== null || textError !== null) return;
+    let cancelled = false;
+    fetch(url)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.text();
+      })
+      .then(value => {
+        if (!cancelled) setText(value);
+      })
+      .catch(err => {
+        if (!cancelled) setTextError(err instanceof Error ? err.message : 'cannot fetch');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [source, url, text, textError]);
 
   return (
     <ViewerStage embedded={embedded} insetTop style={styles.stage}>
@@ -43,7 +74,7 @@ export function HtmlViewer({
         <Text style={styles.title} numberOfLines={1}>
           {filename}
         </Text>
-        <Text style={styles.note}>no scripts</Text>
+        <HtmlModeToggle source={source} onChange={setSource} />
         <DownloadControl targets={[{ url, filename }]} />
         {onToggleFullscreen ? <FullscreenToggle embedded={embedded} onPress={onToggleFullscreen} /> : null}
         <Pressable
@@ -58,25 +89,46 @@ export function HtmlViewer({
       </View>
 
       <View style={styles.body}>
-        <WebView
-          source={{ uri: url }}
-          javaScriptEnabled={false}
-          originWhitelist={['*']}
-          setSupportMultipleWindows={false}
-          onLoadEnd={() => setStatus(current => (current === 'error' ? current : 'ready'))}
-          onError={() => setStatus('error')}
-          style={styles.web}
-        />
-        {status === 'loading' ? (
-          <View style={styles.overlay} pointerEvents="none">
-            <ActivityIndicator color="#888" />
-          </View>
-        ) : null}
-        {status === 'error' ? (
-          <View style={styles.overlay}>
-            <Text style={styles.error}>could not open this page</Text>
-          </View>
-        ) : null}
+        {source ? (
+          text !== null ? (
+            <CodeEditor
+              value={text}
+              language={languageForFile(filename)}
+              readOnly
+              dark={dark}
+              fontSize={DEFAULT_EDITOR_FONT_SIZE}
+              onError={err => setTextError(err instanceof Error ? err.message : 'editor failed')}
+            />
+          ) : textError !== null ? (
+            <Text style={styles.error}>could not read the source ({textError})</Text>
+          ) : (
+            <View style={styles.centered}>
+              <ActivityIndicator color="#888" />
+            </View>
+          )
+        ) : (
+          <>
+            <WebView
+              source={{ uri: withView(url, 'render') }}
+              javaScriptEnabled
+              originWhitelist={['*']}
+              setSupportMultipleWindows={false}
+              onLoadEnd={() => setStatus(current => (current === 'error' ? current : 'ready'))}
+              onError={() => setStatus('error')}
+              style={styles.web}
+            />
+            {status === 'loading' ? (
+              <View style={styles.overlay} pointerEvents="none">
+                <ActivityIndicator color="#888" />
+              </View>
+            ) : null}
+            {status === 'error' ? (
+              <View style={styles.overlay}>
+                <Text style={styles.error}>could not open this page</Text>
+              </View>
+            ) : null}
+          </>
+        )}
       </View>
     </ViewerStage>
   );
@@ -95,7 +147,6 @@ const createStyles = (palette: Palette) => ({
     backgroundColor: palette.surface,
   },
   title: { flex: 1, fontSize: font.body, fontWeight: '600' as const, color: palette.text },
-  note: { fontSize: font.small, color: palette.textFaint },
   close: {
     width: 32,
     height: 32,
@@ -106,6 +157,7 @@ const createStyles = (palette: Palette) => ({
   },
   body: { flex: 1, backgroundColor: '#ffffff' },
   web: { flex: 1, backgroundColor: '#ffffff' },
+  centered: { flex: 1, alignItems: 'center' as const, justifyContent: 'center' as const },
   overlay: {
     position: 'absolute' as const,
     top: 0,
@@ -116,5 +168,5 @@ const createStyles = (palette: Palette) => ({
     justifyContent: 'center' as const,
     padding: space.lg,
   },
-  error: { textAlign: 'center' as const, fontSize: font.meta, color: palette.textFaint },
+  error: { textAlign: 'center' as const, fontSize: font.meta, color: palette.textFaint, padding: space.lg },
 });
