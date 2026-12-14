@@ -1,4 +1,4 @@
-import { MoreIcon } from './icons';
+import { CheckIcon, MoreIcon } from './icons';
 import React from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, Text, View } from 'react-native';
 import type { SessionSummary } from '../core/protocol';
@@ -19,6 +19,8 @@ export const ThreadRow = React.memo(function ThreadRowRow({
   unread,
   running,
   question,
+  selecting,
+  checked,
   onOpen,
   onMenu,
 }: {
@@ -29,6 +31,10 @@ export const ThreadRow = React.memo(function ThreadRowRow({
   running?: boolean;
   /** A run in this conversation is blocked on a question: it is answerable from here. */
   question?: boolean;
+  /** The list is picking conversations for a batch action: the row's tap selects, not opens. */
+  selecting?: boolean;
+  /** Whether this row is picked, drawn as the leading check. */
+  checked?: boolean;
   onOpen: (threadId: string) => void;
   onMenu: (thread: SessionSummary) => void;
 }): React.JSX.Element {
@@ -36,7 +42,7 @@ export const ThreadRow = React.memo(function ThreadRowRow({
   const { palette } = useTheme();
   // A 44pt tap target is wasted on a mouse, and it costs a third of the rows on screen.
   const { dense } = useLayout();
-  const menuButton = (
+  const menuButton = selecting ? null : (
     <Pressable
       hitSlop={6}
       style={styles.menu}
@@ -49,19 +55,26 @@ export const ThreadRow = React.memo(function ThreadRowRow({
   return (
     // Right-click is the desktop form of the long press the ⋯ button stands in for.
     <View
-      style={[styles.row, active && styles.rowActive]}
-      {...contextMenuProps(() => onMenu(item))}>
+      style={[styles.row, active && !selecting && styles.rowActive, checked && styles.rowChecked]}
+      {...(selecting ? {} : contextMenuProps(() => onMenu(item)))}>
       {/* An accent bar, not a tinted background. A tint reads as a mood; a bar reads as a
           position, and it still says where you are when every palette tints differently.
           The bar carries no radius of its own: the row's overflow shapes it, otherwise it
           overflows the curve and reads as a tab glued to the side (POC, 2026-11-02). */}
-      {active ? <View style={styles.activeBar} /> : null}
+      {active && !selecting ? <View style={styles.activeBar} /> : null}
       <Pressable
         style={[styles.main, dense && styles.mainDense]}
         onPress={() => onOpen(item.threadId)}
         accessibilityRole="button"
-        accessibilityState={{ selected: active }}
-        accessibilityLabel={`Conversation ${item.title}${unread ? ', unread' : ''}${running ? ', answering' : ''}${!running && item.subagents ? `, ${item.subagents} sub-agent${item.subagents > 1 ? 's' : ''} working` : ''}${question ? ', a question is waiting' : ''}${item.hasDraft ? ', unsent draft' : ''}`}>
+        accessibilityState={{ selected: active, ...(selecting ? { checked: checked === true } : {}) }}
+        accessibilityLabel={`Conversation ${item.title}${unread ? ', unread' : ''}${running ? ', answering' : ''}${!running && item.subagents ? `, ${item.subagents} sub-agent${item.subagents > 1 ? 's' : ''} working` : ''}${question ? ', a question is waiting' : ''}${item.hasDraft ? ', unsent draft' : ''}${selecting ? (checked ? ', selected' : ', not selected') : ''}`}>
+        {selecting ? (
+          // The check the whole row stands behind: a ring when it is not picked, a filled disc
+          // with the mark when it is. One mark per state, the way the unread dot carries one.
+          <View style={checked ? styles.checkOn : styles.checkOff}>
+            {checked ? <CheckIcon size={11} color={palette.surface} /> : null}
+          </View>
+        ) : null}
         <View style={styles.titleRow}>
           {/* A run in flight takes the slot of the unread dot, and one mark is enough: a
               conversation being answered is not one to catch up on, and the bold title still says
@@ -144,6 +157,28 @@ const createStyles = (palette: Palette) => ({
     overflow: 'hidden' as const,
   },
   rowActive: { backgroundColor: palette.surfaceAlt, overflow: 'hidden' as const },
+  /** A picked row, while the list is selecting: the soft accent, never confused with "here". */
+  rowChecked: { backgroundColor: palette.accentSoft },
+  /** The leading check of a selecting list: a ring at rest, a filled disc once picked. */
+  checkOff: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: palette.textFaint,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginRight: space.sm,
+  },
+  checkOn: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: palette.accent,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginRight: space.sm,
+  },
   /**
    * The accent bar of the row the reader is in.
    *

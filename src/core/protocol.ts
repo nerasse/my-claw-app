@@ -850,6 +850,9 @@ export interface FolderSummary {
   /** Not a scope: it defaults what a conversation created inside runs in, and keeps an empty folder
    *  visible under that workspace filter. */
   workspace?: string;
+  /** Set while the whole folder is filed away with its conversations: the drawer drops the
+   *  section, the archive shows it as one place to restore. Absent from an older server. */
+  archivedAt?: string;
 }
 
 /** Answer to session.workspace.set: the key the server stored, not the one the app hoped for. */
@@ -3791,6 +3794,16 @@ export function encodeFolderRemove(folderId: string): string {
 /** Files a conversation, or takes it out of every folder when `folderId` is null. */
 export function encodeSessionFolder(threadId: string, folderId: string | null): string {
   return JSON.stringify({ type: 'session.folder', threadId, folderId });
+}
+
+/** Files the folder and every conversation in it away. Nothing is deleted. */
+export function encodeFolderArchive(folderId: string): string {
+  return JSON.stringify({ type: 'folder.archive', folderId });
+}
+
+/** Puts an archived folder back in the drawer, conversations included. */
+export function encodeFolderUnarchive(folderId: string): string {
+  return JSON.stringify({ type: 'folder.unarchive', folderId });
 }
 
 /** What is typed and not sent, for the owner's other devices. Empty text clears it. */

@@ -1,4 +1,4 @@
-import { drawerSections, sectionBadge } from '../folders';
+import { archiveSections, drawerSections, sectionBadge } from '../folders';
 import type { FolderSummary, SessionSummary } from '../protocol';
 
 function session(threadId: string, over: Partial<SessionSummary> = {}): SessionSummary {
@@ -85,6 +85,58 @@ describe('drawerSections', () => {
     const sections = drawerSections([session('b', { folderId: 'f1' })], [folder('f1', 'CubeFlow', 0)], null);
 
     expect(sections[0]?.rows).toHaveLength(1);
+  });
+
+  test('an archived folder is not drawn, not even as an empty section', () => {
+    // The conversations it holds are archived with it, so they never reach these rows; the
+    // folder still must not leave an empty heading behind in the drawer.
+    const sections = drawerSections(
+      [session('a', { folderId: 'f1' }), session('b')],
+      [folder('f1', 'CubeFlow', 0, { archivedAt: '2026-12-14T00:00:00.000Z' }), folder('f2', 'Carrière', 1)],
+      null,
+    );
+
+    expect(sections.map(section => section.label)).toEqual(['Carrière', 'No folder']);
+    // A row naming the archived folder is the one honest fallback: unfiled, never swallowed.
+    expect(sections[1]?.rows.map(row => row.threadId)).toEqual(['a', 'b']);
+  });
+});
+
+describe('archiveSections', () => {
+  const archivedFolder = folder('f1', 'CubeFlow', 0, { archivedAt: '2026-12-14T00:00:00.000Z' });
+
+  test('with no archived folder the archive is the flat list it always was', () => {
+    const sections = archiveSections([session('a')], [folder('f1', 'CubeFlow', 0)]);
+
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.folder).toBeNull();
+    expect(sections[0]?.label).toBe('');
+    expect(sections[0]?.rows.map(row => row.threadId)).toEqual(['a']);
+  });
+
+  test('archived folders head their own conversations, the loose ones come last', () => {
+    const sections = archiveSections(
+      [
+        session('loose'),
+        session('filed', { folderId: 'f1', archived: true }),
+        session('other-folder', { folderId: 'f2', archived: true }),
+      ],
+      [archivedFolder, folder('f2', 'Carrière', 1)],
+    );
+
+    // f2 is live: its conversation was archived on its own, so it reads as loose here.
+    expect(sections.map(section => section.folder?.name ?? null)).toEqual(['CubeFlow', null]);
+    expect(sections[0]?.rows.map(row => row.threadId)).toEqual(['filed']);
+    expect(sections[1]?.rows.map(row => row.threadId)).toEqual(['loose', 'other-folder']);
+  });
+
+  test('archived folders keep the rank order of the drawer', () => {
+    const sections = archiveSections([], [
+      folder('f2', 'Carrière', 1, { archivedAt: '2026-12-14T00:00:00.000Z' }),
+      folder('f1', 'CubeFlow', 0, { archivedAt: '2026-12-14T00:00:00.000Z' }),
+    ]);
+
+    expect(sections.map(section => section.folder?.name ?? null)).toEqual(['CubeFlow', 'Carrière', null]);
   });
 });
 

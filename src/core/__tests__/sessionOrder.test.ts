@@ -88,3 +88,52 @@ describe('a message mirrored from another window', () => {
     expect(order()).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('sessionStore.setFolderArchived', () => {
+  const folder: FolderSummary = { id: 'f1', name: 'CubeFlow', rank: 0 };
+
+  beforeEach(() => {
+    sessionStore.replace(
+      [summary('a', { folderId: 'f1' }), summary('loose')],
+      [folder],
+    );
+  });
+
+  test('archiving moves the folder out and its conversations to the archived half', () => {
+    sessionStore.setFolderArchived('f1', true);
+
+    expect(sessionStore.getFoldersSnapshot()[0]?.archivedAt).toBeTruthy();
+    // The loose conversation is untouched: the folder only ever takes what it holds.
+    expect(sessionStore.getActiveSnapshot().map(row => row.threadId)).toEqual(['loose']);
+    expect(sessionStore.getArchivedSnapshot().map(row => row.threadId)).toEqual(['a']);
+  });
+
+  test('unarchiving brings the folder back and its conversations with it', () => {
+    sessionStore.setFolderArchived('f1', true);
+    sessionStore.setFolderArchived('f1', false);
+
+    expect(sessionStore.getFoldersSnapshot()[0]?.archivedAt).toBeUndefined();
+    expect(sessionStore.getActiveSnapshot().map(row => row.threadId).sort()).toEqual(['a', 'loose']);
+    expect(sessionStore.getArchivedSnapshot()).toEqual([]);
+  });
+
+  test('a conversation archived on its own before the folder comes back with it', () => {
+    sessionStore.replace(
+      [summary('a', { folderId: 'f1', archived: true }), summary('loose')],
+      [folder],
+    );
+    sessionStore.setFolderArchived('f1', true);
+    sessionStore.setFolderArchived('f1', false);
+
+    // The server restores the whole cabinet, and the echo says the same.
+    expect(sessionStore.getActiveSnapshot().map(row => row.threadId).sort()).toEqual(['a', 'loose']);
+  });
+
+  test('a folder nobody filed into is still marked, so its empty heading leaves the drawer', () => {
+    sessionStore.replace([summary('loose')], [folder]);
+    sessionStore.setFolderArchived('f1', true);
+
+    expect(sessionStore.getFoldersSnapshot()[0]?.archivedAt).toBeTruthy();
+    expect(drawerSections(sessionStore.getActiveSnapshot(), sessionStore.getFoldersSnapshot(), null).map(section => section.label)).toEqual(['conversations']);
+  });
+});

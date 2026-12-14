@@ -87,6 +87,8 @@ import {
   encodeFolderRemove,
   encodeFolderRename,
   encodeFolderOrder,
+  encodeFolderArchive,
+  encodeFolderUnarchive,
   FOLDER_NAME_LIMIT,
   encodeSessionSync,
   encodeSessionList,
@@ -557,6 +559,19 @@ export function AppShell(): React.JSX.Element {
   const [folderToDelete, setFolderToDelete] = useState<FolderSummary | null>(null);
   /** The conversation being filed. It decides what the picker offers as "where it is now". */
   const [threadToFile, setThreadToFile] = useState<SessionSummary | null>(null);
+  /** The folder about to be filed away as a whole: the sheet counts what goes with it. */
+  const [folderToArchive, setFolderToArchive] = useState<FolderSummary | null>(null);
+  /** An archived folder's menu, opened from the archive screen's heading. */
+  const [archivedFolderMenu, setArchivedFolderMenu] = useState<FolderSummary | null>(null);
+  /**
+   * The conversations picked in the drawer for a batch action. Null: not selecting. A plain array
+   * and not a Set so the "N selected" count and the pick order are both one read.
+   */
+  const [picked, setPicked] = useState<string[] | null>(null);
+  /** The batch move picker: which folder the picked conversations are asked for. */
+  const [batchMoveOpen, setBatchMoveOpen] = useState(false);
+  /** The batch delete confirm, drawn only once for the whole pick. */
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
   /**
    * Files a conversation. The echo is local and immediate -- the server's listing follows and
@@ -914,13 +929,16 @@ export function AppShell(): React.JSX.Element {
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
   const openSelection = useCallback((target: SelectionTarget) => setSelection(target), []);
   const [threadMenu, setThreadMenu] = useState<SessionSummary | null>(null);
+  /** Where the open menu was opened from: the drawer offers Select, the archive and the header have nothing to pick. */
+  const [threadMenuSource, setThreadMenuSource] = useState<'drawer' | 'archive' | 'header'>('drawer');
   /**
    * Opening the menu re-reads the model state of the conversation it was opened on: the drawer can
    * show a conversation this device never opened, and Siphon's row names a pin that lives on that
    * conversation's own session. Without the read the row would answer for the wrong thread.
    */
-  const openThreadMenu = useCallback((target: SessionSummary) => {
+  const openThreadMenu = useCallback((target: SessionSummary, source: 'drawer' | 'archive' | 'header' = 'drawer') => {
     setThreadMenu(target);
+    setThreadMenuSource(source);
     connection.send(encodeModelGet(target.threadId)).catch(() => {});
   }, []);
   // The conversation menu's switch and the waiting pill read the server's own state: both fields
@@ -3208,6 +3226,65 @@ export function AppShell(): React.JSX.Element {
   );
 
   /**
+   * Files a folder and its conversations away, and brings them back. Echoed locally like every
+   * other folder move: the listing confirms, and the tap must not read as dropped on a slow link.
+   */
+  const archiveFolder = useCallback((folder: FolderSummary) => {
+    sessionStore.setFolderArchived(folder.id, true);
+    connection.send(encodeFolderArchive(folder.id)).catch(() => {});
+  }, []);
+
+  const restoreFolder = useCallback((folder: FolderSummary) => {
+    sessionStore.setFolderArchived(folder.id, false);
+    connection.send(encodeFolderUnarchive(folder.id)).catch(() => {});
+  }, []);
+
+  /** Toggles one conversation of the pick. A tap on a row the pick cannot see is a no-op. */
+  const toggleSelected = useCallback((threadId: string) => {
+    setPicked(current =>
+      current === null
+        ? current
+        : current.includes(threadId)
+          ? current.filter(id => id !== threadId)
+          : [...current, threadId],
+    );
+  }, []);
+
+  const exitSelection = useCallback(() => setPicked(null), []);
+
+  /** Files the picked conversations away: same gesture as one, repeated, no confirm (nothing is deleted). */
+  const batchArchive = useCallback(() => {
+    if (picked) for (const threadId of picked) setThreadArchived(threadId, true);
+    setPicked(null);
+  }, [picked, setThreadArchived]);
+
+  /** Files the pick into a folder, or out of every folder. One frame per conversation: the server
+   *  answers with one refreshed listing, so the pick lands as a block whatever its size. */
+  const batchMoveTo = useCallback(
+    (folderId: string | null) => {
+      if (picked) for (const threadId of picked) fileThread(threadId, folderId);
+      setPicked(null);
+      setBatchMoveOpen(false);
+    },
+    [picked, fileThread],
+  );
+
+  const handleBatchAction = useCallback(
+    (action: 'move' | 'archive' | 'delete') => {
+      if (action === 'move') setBatchMoveOpen(true);
+      else if (action === 'archive') batchArchive();
+      else setBatchDeleteOpen(true);
+    },
+    [batchArchive],
+  );
+
+  const batchDelete = useCallback(() => {
+    if (picked) for (const threadId of [...picked]) deleteThread(threadId);
+    setPicked(null);
+    setBatchDeleteOpen(false);
+  }, [picked, deleteThread]);
+
+  /**
    * What a conversation can do, wherever it is named: the drawer's per-conversation sheet and
    * the header's menu answer the same list, same order, same words. They had drifted -- only
    * one carried Status, the labels disagreed, and the drawer deleted without asking while the
@@ -3378,6 +3455,7 @@ export function AppShell(): React.JSX.Element {
       retry: QuotaRetryState | undefined,
       siphon: string | undefined,
       close: () => void,
+      source: 'drawer' | 'archive' | 'header',
     ): SheetEntry[] => {
       const shared = sessionEntries(target.threadId, close);
       return [
@@ -3447,6 +3525,21 @@ export function AppShell(): React.JSX.Element {
           close();
         },
       },
+      // Only from the drawer's rows: the pick acts on the drawer's list, and a menu opened in the
+      // archive has nothing to pick into.
+      ...(source === 'drawer'
+        ? [
+            {
+              label: 'Select conversations',
+              icon: <CheckIcon size={15} tone="muted" />,
+              hint: 'pick several, then move, archive or delete them together',
+              onPress: () => {
+                setPicked([target.threadId]);
+                close();
+              },
+            } satisfies SheetEntry,
+          ]
+        : []),
       shared.status,
       shared.transcript,
       target.archived
@@ -3489,7 +3582,7 @@ export function AppShell(): React.JSX.Element {
   const threadActions: SheetEntry[] = threadMenu
     ? [
         refreshAction(threadMenu, () => setThreadMenu(null)),
-        ...conversationActions(threadMenu, threadMenuQuotaRetry, threadMenuModel?.siphon, () => setThreadMenu(null)),
+        ...conversationActions(threadMenu, threadMenuQuotaRetry, threadMenuModel?.siphon, () => setThreadMenu(null), threadMenuSource),
       ]
     : [];
 
@@ -3676,7 +3769,7 @@ export function AppShell(): React.JSX.Element {
     // app knows the live model and the running turn of the one in front of it, not of a thread
     // picked in the drawer. Everything below is the shared conversation list.
     ...(activeSummary
-      ? conversationActions(activeSummary, activeQuotaRetry, threadModel?.siphon, () => setCommandMenuOpen(false))
+      ? conversationActions(activeSummary, activeQuotaRetry, threadModel?.siphon, () => setCommandMenuOpen(false), 'header')
       : []),
     // New conversations live on the + in the drawer (and the /new command). Session files sit in
     // this menu too, so the header keeps only the counter and the menu.
@@ -4765,6 +4858,10 @@ export function AppShell(): React.JSX.Element {
             approvalCount={approvals.length}
             onOpenSettings={openSettingsFromDrawer}
             onHome={handleHome}
+            selection={picked}
+            onToggleSelect={toggleSelected}
+            onExitSelection={exitSelection}
+            onBatchAction={handleBatchAction}
           />
             }
           />
@@ -4802,6 +4899,10 @@ export function AppShell(): React.JSX.Element {
             approvalCount={approvals.length}
             onOpenSettings={openSettingsFromDrawer}
             onHome={handleHome}
+            selection={picked}
+            onToggleSelect={toggleSelected}
+            onExitSelection={exitSelection}
+            onBatchAction={handleBatchAction}
           />
         ) : (
         <View style={[styles.container, split && styles.containerSplit]}>
@@ -5486,9 +5587,11 @@ export function AppShell(): React.JSX.Element {
           ) : archivesOpen ? (
             <ArchivesScreen
               sessions={archivedSessions}
+              folders={folders}
               onBack={() => setArchivesOpen(false)}
               onOpenThread={openThreadFromArchives}
-              onThreadMenu={openThreadMenu}
+              onThreadMenu={target => openThreadMenu(target, 'archive')}
+              onFolderMenu={setArchivedFolderMenu}
             />
           ) : filesOpen ? (
             <FilesScreen
@@ -5661,6 +5764,10 @@ export function AppShell(): React.JSX.Element {
         approvalCount={approvals.length}
         onOpenSettings={openSettingsFromDrawer}
         onHome={handleHome}
+        selection={picked}
+        onToggleSelect={toggleSelected}
+        onExitSelection={exitSelection}
+        onBatchAction={handleBatchAction}
       />
       )}
 
@@ -6335,6 +6442,24 @@ export function AppShell(): React.JSX.Element {
               },
             },
             {
+              label: 'Select conversations',
+              icon: <CheckIcon size={15} tone="muted" />,
+              hint: 'pick several, then move, archive or delete them together',
+              onPress: () => {
+                setPicked([]);
+                setFolderMenu(null);
+              },
+            },
+            {
+              label: 'Archive folder',
+              icon: <ArchiveIcon size={15} tone="muted" />,
+              hint: 'the whole folder, conversations included',
+              onPress: () => {
+                setFolderToArchive(folderMenu);
+                setFolderMenu(null);
+              },
+            },
+            {
               label: 'Delete folder',
               icon: <TrashIcon size={15} tone="danger" />,
               onPress: () => {
@@ -6348,11 +6473,103 @@ export function AppShell(): React.JSX.Element {
         />
       ) : null}
 
+      {archivedFolderMenu ? (
+        <ActionSheet
+          preview={archivedFolderMenu.name}
+          options={[
+            {
+              label: 'Restore folder',
+              icon: <RefreshIcon size={15} tone="muted" />,
+              hint: 'back in the drawer, conversations included',
+              onPress: () => {
+                restoreFolder(archivedFolderMenu);
+                setArchivedFolderMenu(null);
+              },
+            },
+            {
+              label: 'Delete folder',
+              icon: <TrashIcon size={15} tone="danger" />,
+              onPress: () => {
+                setFolderToDelete(archivedFolderMenu);
+                setArchivedFolderMenu(null);
+              },
+            },
+            { label: 'Cancel', onPress: () => setArchivedFolderMenu(null) },
+          ]}
+          onClose={() => setArchivedFolderMenu(null)}
+        />
+      ) : null}
+
+      {folderToArchive ? (
+        <ActionSheet
+          preview={`Archive the folder ${folderToArchive.name}? Its ${
+            sessions.filter(summary => summary.folderId === folderToArchive.id).length
+          } conversation${
+            sessions.filter(summary => summary.folderId === folderToArchive.id).length === 1 ? '' : 's'
+          } are filed away with it. Nothing is deleted.`}
+          options={[
+            {
+              label: 'Archive',
+              icon: <ArchiveIcon size={15} tone="muted" />,
+              onPress: () => {
+                archiveFolder(folderToArchive);
+                setFolderToArchive(null);
+              },
+            },
+            { label: 'Cancel', onPress: () => setFolderToArchive(null) },
+          ]}
+          onClose={() => setFolderToArchive(null)}
+        />
+      ) : null}
+
+      {batchMoveOpen ? (
+        <ActionSheet
+          preview={`Move ${picked?.length ?? 0} conversation${picked?.length === 1 ? '' : 's'} to`}
+          options={[
+            ...folders
+              .filter(folder => !folder.archivedAt)
+              .map(folder => ({
+                label: folder.name,
+                icon: <FolderIcon size={15} tone="muted" />,
+                onPress: () => batchMoveTo(folder.id),
+              })),
+            {
+              label: 'No folder',
+              icon: <FolderIcon size={15} tone="muted" />,
+              onPress: () => batchMoveTo(null),
+            },
+            { label: 'Cancel', onPress: () => setBatchMoveOpen(false) },
+          ]}
+          onClose={() => setBatchMoveOpen(false)}
+        />
+      ) : null}
+
+      {batchDeleteOpen ? (
+        <ActionSheet
+          preview={`Delete ${picked?.length ?? 0} conversation${
+            picked?.length === 1 ? '' : 's'
+          }? The agent loses access to them too.`}
+          options={[
+            {
+              label: 'Delete',
+              icon: <TrashIcon size={15} tone="danger" />,
+              danger: true,
+              onPress: () => batchDelete(),
+            },
+            { label: 'Cancel', onPress: () => setBatchDeleteOpen(false) },
+          ]}
+          onClose={() => setBatchDeleteOpen(false)}
+        />
+      ) : null}
+
       {folderToDelete ? (
         <ActionSheet
           // A folder holds nothing: the conversations in it are the ones already listed, and they
-          // outlive it. The question says so before the answer is given.
-          preview={`Delete the folder ${folderToDelete.name}? Its conversations stay in the list.`}
+          // outlive it. The question says so before the answer is given, and an archived folder
+          // says where they stay.
+          preview={`Delete the folder ${folderToDelete.name}? Its conversations stay ${
+            folderToDelete.archivedAt ? 'in the archive' : 'in the list'
+          }.`}
           options={[
             {
               label: 'Delete',

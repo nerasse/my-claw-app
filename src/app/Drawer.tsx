@@ -150,6 +150,10 @@ export function Drawer({
   home,
   onCollapse,
   onHome,
+  selection = null,
+  onToggleSelect,
+  onExitSelection,
+  onBatchAction,
 }: {
   open: boolean;
   /** Standing column instead of a slide-over. `open` and `onClose` are then meaningless. */
@@ -200,6 +204,16 @@ export function Drawer({
   home?: boolean;
   /** Back to home (no-op when already home). */
   onHome: () => void;
+  /**
+   * The conversations picked for a batch action. Null: the list is not selecting. Held by the
+   * shell, like the filter: this panel is mounted twice, and a selection that survived one mount
+   * and not the other would be two selections.
+   */
+  selection?: string[] | null;
+  onToggleSelect: (threadId: string) => void;
+  onExitSelection: () => void;
+  /** Run a batch action on the picked conversations: the shell owns the frames and the confirms. */
+  onBatchAction: (action: 'move' | 'archive' | 'delete') => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const { palette } = useTheme();
@@ -251,6 +265,8 @@ export function Drawer({
   // Membership as a Set, not `unread.includes` per row: that scan ran once per visible row on
   // every render of a panel that never unmounts, i.e. on every streaming token.
   const unreadIds = useMemo(() => new Set(unread), [unread]);
+  const selecting = selection !== null;
+  const selectedIds = useMemo(() => new Set(selection ?? []), [selection]);
   const runningIds = useMemo(() => new Set(running), [running]);
   const questionIds = useMemo(() => new Set(questionThreads), [questionThreads]);
 
@@ -464,9 +480,15 @@ export function Drawer({
   const openThread = useCallback(
     (threadId: string): void => {
       if (pressIsTheDrags()) return;
+      // Selecting: the same tap picks instead of opens, and the drag's stray click is swallowed
+      // the same way, or a dropped conversation would pick itself.
+      if (selecting) {
+        onToggleSelect(threadId);
+        return;
+      }
       onOpenThread(threadId);
     },
-    [onOpenThread, pressIsTheDrags],
+    [onOpenThread, onToggleSelect, pressIsTheDrags, selecting],
   );
 
   const toggleFolder = useCallback(
@@ -524,6 +546,8 @@ export function Drawer({
       .runOnJS(true)
       .activeCursor('grabbing')
       .withTestId('drawerDrag')
+      // Selecting owns the tap: a long press that picked up a row would fight the checkbox.
+      .enabled(!selecting)
       // Every press starts here, whether it ends up being a drag or a tap: it is what tells the
       // click the last release sent that the owner has touched the list again.
       .onBegin(event => {
@@ -543,7 +567,7 @@ export function Drawer({
       .onEnd((_event, success) => endDrag(!success))
       .onFinalize(() => stopAutoScroll());
     return pointerFine ? gesture : gesture.activateAfterLongPress(DRAG_HOLD_MS);
-  }, [beginDrag, endDrag, stopAutoScroll, updateDrag]);
+  }, [beginDrag, endDrag, stopAutoScroll, updateDrag, selecting]);
 
   const renderEntry = useCallback(
     ({ item }: { item: DrawerEntry }) => {
@@ -602,7 +626,7 @@ export function Drawer({
                 <Text style={styles.sectionActivityCount}>{item.badge.count}</Text>
               </View>
             )}
-            {folder ? (
+            {folder && !selecting ? (
               <Pressable
                 onPress={() => openFolderMenu(folder)}
                 hitSlop={6}
@@ -622,6 +646,8 @@ export function Drawer({
           unread={unreadIds.has(item.session.threadId)}
           running={runningIds.has(item.session.threadId)}
           question={questionIds.has(item.session.threadId)}
+          selecting={selecting}
+          checked={selectedIds.has(item.session.threadId)}
           onOpen={openThread}
           onMenu={onThreadMenu}
         />,
@@ -636,6 +662,8 @@ export function Drawer({
       openFolderMenu,
       openThread,
       runningIds,
+      selecting,
+      selectedIds,
       toggleFolder,
       questionIds,
       unreadIds,
@@ -723,48 +751,95 @@ export function Drawer({
           </View>
         </View>
 
-        <View style={styles.searchRow}>
-          <View style={styles.searchBox}>
-            <SearchIcon size={12} tone="faint" />
-            <TextInput
-              ref={searchRef}
-              style={styles.search}
-              value={query}
-              onChangeText={setQuery}
-              placeholder="search"
-              placeholderTextColor={palette.textFaint}
-              autoCapitalize="none"
-              autoCorrect={false}
-              accessibilityLabel="Search conversations"
-            />
+        {selecting ? (
+          /* Selecting replaces the search with its own bar: the list is answering one question
+             now (which conversations), and a field that narrows it mid-pick is a second
+             question nobody asked. */
+          <View style={styles.selectBar}>
             <Pressable
-              onPress={onOpenWorkspaceFilter}
+              onPress={onExitSelection}
               hitSlop={8}
-              style={styles.filterButton}
+              style={styles.selectClose}
               accessibilityRole="button"
-              accessibilityLabel={
-                workspaceFilter ? `Filter by workspace, ${workspaceFilter} selected` : 'Filter by workspace'
-              }>
-              <FilterIcon size={13} color={workspaceFilter ? palette.accent : palette.textMuted} />
+              accessibilityLabel="Stop selecting">
+              <CloseIcon size={16} tone="muted" />
             </Pressable>
-          </View>
-        </View>
-
-        {/* What is masked, and the tap that stops masking it. A filter with no trace on screen is
-            a list that has lost conversations for no reason the owner can see. */}
-        {workspaceFilter !== null ? (
-          <Pressable
-            onPress={onClearWorkspaceFilter}
-            hitSlop={6}
-            style={styles.filterChip}
-            accessibilityRole="button"
-            accessibilityLabel={`Clear the ${workspaceFilter} filter`}>
-            <Text style={styles.filterChipText} numberOfLines={1}>
-              {workspaceFilter}
+            <Text style={styles.selectCount}>
+              {selection!.length} selected
             </Text>
-            <CloseIcon size={16} tone="faint" />
-          </Pressable>
-        ) : null}
+            <View style={styles.selectActions}>
+              <Pressable
+                onPress={() => onBatchAction('move')}
+                disabled={selection!.length === 0}
+                style={styles.selectAction}
+                accessibilityRole="button"
+                accessibilityLabel="Move the selected conversations to a folder">
+                <Text style={[styles.selectActionText, selection!.length === 0 && styles.selectActionOff]}>Move…</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => onBatchAction('archive')}
+                disabled={selection!.length === 0}
+                style={styles.selectAction}
+                accessibilityRole="button"
+                accessibilityLabel="Archive the selected conversations">
+                <Text style={[styles.selectActionText, selection!.length === 0 && styles.selectActionOff]}>Archive</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => onBatchAction('delete')}
+                disabled={selection!.length === 0}
+                style={styles.selectAction}
+                accessibilityRole="button"
+                accessibilityLabel="Delete the selected conversations">
+                <Text style={[styles.selectActionText, styles.selectActionDanger, selection!.length === 0 && styles.selectActionOff]}>Delete</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={styles.searchRow}>
+              <View style={styles.searchBox}>
+                <SearchIcon size={12} tone="faint" />
+                <TextInput
+                  ref={searchRef}
+                  style={styles.search}
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="search"
+                  placeholderTextColor={palette.textFaint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  accessibilityLabel="Search conversations"
+                />
+                <Pressable
+                  onPress={onOpenWorkspaceFilter}
+                  hitSlop={8}
+                  style={styles.filterButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    workspaceFilter ? `Filter by workspace, ${workspaceFilter} selected` : 'Filter by workspace'
+                  }>
+                  <FilterIcon size={13} color={workspaceFilter ? palette.accent : palette.textMuted} />
+                </Pressable>
+              </View>
+            </View>
+
+            {/* What is masked, and the tap that stops masking it. A filter with no trace on screen is
+                a list that has lost conversations for no reason the owner can see. */}
+            {workspaceFilter !== null ? (
+              <Pressable
+                onPress={onClearWorkspaceFilter}
+                hitSlop={6}
+                style={styles.filterChip}
+                accessibilityRole="button"
+                accessibilityLabel={`Clear the ${workspaceFilter} filter`}>
+                <Text style={styles.filterChipText} numberOfLines={1}>
+                  {workspaceFilter}
+                </Text>
+                <CloseIcon size={16} tone="faint" />
+              </Pressable>
+            ) : null}
+          </>
+        )}
 
         <View style={styles.listArea}>
           {/* One detector for the whole list, not one per row: a row is unmounted the moment it
@@ -1062,6 +1137,26 @@ const createStyles = (palette: Palette) => ({
     marginHorizontal: space.md,
     marginBottom: space.sm,
   },
+  /** The bar the list selects under: same inset and height as the search it stands in for. */
+  selectBar: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+    marginHorizontal: space.md,
+    marginBottom: space.sm,
+  },
+  selectClose: {
+    width: 24,
+    height: 30,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  selectCount: { fontSize: font.meta, color: palette.text, marginRight: 'auto' as const },
+  selectActions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xs },
+  selectAction: { paddingHorizontal: 6, paddingVertical: 4, borderRadius: radius.sm },
+  selectActionText: { fontSize: font.small, fontWeight: '600' as const, color: palette.accent },
+  selectActionDanger: { color: palette.danger },
+  selectActionOff: { opacity: 0.35 },
   /**
    * The search field, drawn the way the POC draws it: a filled 30 pt bar, no border.
    *

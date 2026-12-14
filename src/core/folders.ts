@@ -64,6 +64,9 @@ export function sectionBadge(
  * Rules for what is drawn, in the order they matter:
  *
  * - a folder holding a visible row is drawn, with them;
+ * - an archived folder is never drawn, even holding rows: it lives in the archive. A row that
+ *   names one anyway is not swallowed -- it reads as unfiled, the same fallback a row naming a
+ *   folder the listing does not carry takes, because a row no list shows is a lost conversation;
  * - an empty folder is drawn as long as nothing is filtered, because a folder the owner just made
  *   has to be somewhere he can see and file into;
  * - under a workspace filter, an empty folder is drawn only if it was born in that workspace: it is
@@ -76,7 +79,8 @@ export function drawerSections(
   folders: FolderSummary[],
   filter: string | null,
 ): SessionSection[] {
-  const known = new Set(folders.map(folder => folder.id));
+  // Archived folders are not places a row can sit: they are not drawn, and the archive owns them.
+  const known = new Set(folders.filter(folder => !folder.archivedAt).map(folder => folder.id));
   const byFolder = new Map<string, SessionSummary[]>();
   const unfiled: SessionSummary[] = [];
   for (const row of rows) {
@@ -92,6 +96,7 @@ export function drawerSections(
 
   const sections: SessionSection[] = [];
   for (const folder of [...folders].sort((left, right) => left.rank - right.rank)) {
+    if (folder.archivedAt) continue;
     const held = byFolder.get(folder.id) ?? [];
     if (held.length === 0 && filter !== null && folder.workspace !== filter) continue;
     sections.push({ folder, label: folder.name, rows: held });
@@ -103,4 +108,35 @@ export function drawerSections(
     rows: unfiled,
   });
   return sections;
+}
+
+/**
+ * The archived list as the archive screen draws it: one section per archived folder, in rank
+ * order, and the conversations nobody filed away with a folder last.
+ *
+ * The folder null section is only drawn as a section when there is something to tell apart: an
+ * archive of loose conversations and nothing else is the flat list the screen has always been.
+ */
+export function archiveSections(rows: SessionSummary[], folders: FolderSummary[]): SessionSection[] {
+  const filed = folders
+    .filter(folder => folder.archivedAt)
+    .sort((left, right) => left.rank - right.rank);
+  if (filed.length === 0) return [{ folder: null, label: '', rows }];
+
+  const known = new Set(filed.map(folder => folder.id));
+  const byFolder = new Map<string, SessionSummary[]>();
+  const loose: SessionSummary[] = [];
+  for (const row of rows) {
+    if (row.folderId !== undefined && known.has(row.folderId)) {
+      const held = byFolder.get(row.folderId);
+      if (held) held.push(row);
+      else byFolder.set(row.folderId, [row]);
+    } else {
+      loose.push(row);
+    }
+  }
+  return [
+    ...filed.map(folder => ({ folder, label: folder.name, rows: byFolder.get(folder.id) ?? [] })),
+    { folder: null, label: UNFILED_LABEL, rows: loose },
+  ];
 }

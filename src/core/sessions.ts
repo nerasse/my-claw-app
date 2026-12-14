@@ -149,6 +149,34 @@ class SessionStoreImpl {
     this.emit();
   }
 
+  /**
+   * Local echo of folder.archive / folder.unarchive: the folder and the conversations it holds
+   * move between the two lists until the server's listing lands with the same verdict.
+   *
+   * Restore clears the bit on every conversation of the folder, matching the server: the folder
+   * was filed away as a unit, and what comes back comes back together.
+   */
+  setFolderArchived(folderId: string, archived: boolean): void {
+    const folders = this.folders.map(folder => {
+      if (folder.id !== folderId) return folder;
+      if (archived) return { ...folder, archivedAt: new Date().toISOString() };
+      const next = { ...folder };
+      delete next.archivedAt;
+      return next;
+    });
+    const list = this.list.map(summary => {
+      if (summary.folderId !== folderId) return summary;
+      if (archived) return summary.archived ? summary : { ...summary, archived: true };
+      if (!summary.archived) return summary;
+      const next = { ...summary };
+      delete next.archived;
+      return next;
+    });
+    this.folders = folders;
+    this.list = list;
+    this.emit();
+  }
+
   /** Local echo of session.workspace.set until the server's result lands and refreshes. */
   setWorkspace(threadId: string, workspace: string): void {
     const existing = this.list.find(summary => summary.threadId === threadId);
