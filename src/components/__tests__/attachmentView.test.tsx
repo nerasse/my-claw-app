@@ -15,6 +15,14 @@ import type { AttachmentMeta } from '../../core/protocol';
 import type { DeviceInfo } from '../../core/device';
 
 jest.mock('../../core/diagnostics', () => ({ recordDiag: jest.fn() }));
+// The player drags to seek through a gesture detector that needs a root view the unit tree
+// does not have: what the test reads is the uri the player was handed, not the seek itself.
+jest.mock('../VoiceNote', () => ({
+  VoiceNote: ({ uri }: { uri: string | undefined }) => {
+    const { Text } = jest.requireActual('react-native') as typeof import('react-native');
+    return <Text testID="voice-note-uri">{uri}</Text>;
+  },
+}));
 // The browser's credential rules: the cookie speaks, nothing goes in the URL. The native ones
 // (the media ticket) are pinned in mediaUrl.test.ts.
 jest.mock('../../core/serverUrl', () => jest.requireActual('../../core/serverUrl.web'));
@@ -119,6 +127,17 @@ describe('AttachmentView with a cookie session', () => {
     // drew nowhere in the window that sent it until a reload (owner, 2026-12-05).
     const tree = await render({ id: 'abc', type: 'image', filename: 'shot.png', uri: '' }, { deviceId: '', token: '' });
     expect(imageUris(tree)).toEqual([`${BASE}/media/abc`]);
+  });
+
+
+  it('renders a voice note from the server when the chip had no local uri', async () => {
+    // A recording staged on one device and sent from another -- or after a restart, through the
+    // draft sync -- reaches the bubble with no local copy. The empty uri the restored chip used
+    // to carry read as a local copy and drew a bare file row instead of the player, so the
+    // transcript had nowhere to sit (owner, 2026-12-05, the note sent eight days later).
+    const tree = await render({ id: 'v1', type: 'audio', filename: 'voice.m4a', uri: '' }, { deviceId: '', token: '' });
+    const note = tree.root.findByProps({ testID: 'voice-note-uri' });
+    expect(note.props.children).toBe(`${BASE}/media/v1`);
   });
 
   it('has nothing to show before the identity resolves', async () => {
