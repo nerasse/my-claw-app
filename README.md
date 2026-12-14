@@ -59,16 +59,16 @@ model, voice and services: that is the web client, served by your own server.
 
 ### Android
 
-Three ways in, depending on how much you want to think about updates.
-
-**Obtainium** (recommended): install [Obtainium](https://github.com/ImranR98/Obtainium), then paste
-`https://github.com/nerasse/my-claw-app` as a source. It follows this repository's releases and
-installs them for you, with the same signature, so updates keep working across versions. The
-nightly channel works there too.
-
-**Plain APK**: download the APK from
+**Plain APK** (recommended): download the APK from
 [releases](https://github.com/nerasse/my-claw-app/releases/latest) and open it. The app updates
 itself from then on, through the server relay: stable or nightly, chosen in Settings, Updates.
+Nothing else to install or configure.
+
+**Obtainium**, as an alternative: install [Obtainium](https://github.com/ImranR98/Obtainium), then
+open
+[`obtainium://add/https://github.com/nerasse/my-claw-app`](obtainium://add/https://github.com/nerasse/my-claw-app)
+on the phone. The source comes prefilled, tap Add and it follows this repository's releases with
+the same signature.
 
 **F-Droid**: not available yet. The recipe builds and passes every check, but the repository
 requires an app to have been maintained for more than three months before inclusion; this project

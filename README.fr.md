@@ -62,17 +62,16 @@ premier modèle, la voix et les services. C'est le client web, servi par votre p
 
 ### Android
 
-Trois voies, selon le temps que vous voulez consacrer aux mises à jour.
-
-**Obtainium** (recommandé) : installez [Obtainium](https://github.com/ImranR98/Obtainium), puis
-collez `https://github.com/nerasse/my-claw-app` comme source. Il suit les releases de ce dépôt et
-les installe pour vous, avec la même signature, donc les mises à jour continuent de fonctionner
-d'une version à l'autre. Le canal nightly marche aussi.
-
-**APK simple** : téléchargez l'APK depuis les
+**APK simple** (recommandé) : téléchargez l'APK depuis les
 [releases](https://github.com/nerasse/my-claw-app/releases/latest) et ouvrez-le. L'app se met à jour
 toute seule ensuite, via le relais du serveur : stable ou nightly, au choix dans Réglages, Mises à
-jour.
+jour. Rien d'autre à installer ni à configurer.
+
+**Obtainium**, en alternative : installez [Obtainium](https://github.com/ImranR98/Obtainium), puis
+ouvrez
+[`obtainium://add/https://github.com/nerasse/my-claw-app`](obtainium://add/https://github.com/nerasse/my-claw-app)
+sur le téléphone. La source arrive déjà remplie, Appuyez sur Ajouter et il suit les releases de ce
+dépôt avec la même signature.
 
 **F-Droid** : pas encore disponible. La recette compile et passe tous les contrôles, mais le dépôt
 exige qu'une app soit maintenue depuis plus de trois mois avant inclusion ; ce projet est public
