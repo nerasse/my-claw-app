@@ -5,7 +5,14 @@ import { deviceBridge, onTransferProgress } from './nativeBridge';
 
 export interface PendingAttachment {
   id: string;
-  uri: string;
+  /**
+   * The local copy the picker handed over. A chip the server holds -- one staged on another
+   * window, arriving through the draft sync -- has none, and the send of that chip draws its
+   * bytes from the server. An empty string here used to pose as a local copy and won over the
+   * server's URL in every `??` that read it, so a message sent from the second window showed
+   * its picture nowhere until a reload (owner, 2026-12-05).
+   */
+  uri?: string;
   filename: string;
   type: AttachmentMeta['type'];
   mimeType: string;
@@ -156,6 +163,9 @@ export async function uploadMedia(
     });
   }
   const attempt = async (): Promise<UploadedAttachment> => {
+    // The bytes are held, not fetched: a chip without a local copy cannot be uploaded, and the
+    // send never tries (its mediaId stands for the bytes already on the server).
+    if (!attachment.uri) throw new UploadRefused(0, "no local copy to upload");
     const response = await deviceBridge.uploadFile(
       attachment.uri,
       url,

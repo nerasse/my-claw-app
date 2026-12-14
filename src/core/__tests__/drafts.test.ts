@@ -197,7 +197,11 @@ describe('files in a draft', () => {
   test('a chip the server knows arrives without a local copy', () => {
     applyServerFiles(THREAD, [FILE], 'replace');
     const [chip] = draftAttachmentsOf(THREAD);
-    expect(chip).toMatchObject({ id: 'media-1', mediaId: 'media-1', uri: '', filename: 'photo.png', type: 'image' });
+    // No local uri, and no empty string standing in for one: `??` read that as a local copy and
+    // a message sent from the second window drew its picture nowhere until a reload
+    // (owner, 2026-12-05).
+    expect(chip).toMatchObject({ id: 'media-1', mediaId: 'media-1', filename: 'photo.png', type: 'image' });
+    expect(chip?.uri).toBeUndefined();
   });
 
   test('a page adds what this device did not know and removes nothing', () => {
@@ -210,12 +214,12 @@ describe('files in a draft', () => {
   test('the server list is authoritative, and keeps an upload that has no id yet', () => {
     saveDraft(THREAD, '', [
       { id: 'local-uploading', uri: 'file:///p.jpg', filename: 'p.jpg', type: 'image', mimeType: 'image/jpeg' },
-      { id: 'gone', mediaId: 'gone', uri: '', filename: 'gone.png', type: 'image', mimeType: 'image/png' },
+      { id: 'gone', mediaId: 'gone', filename: 'gone.png', type: 'image', mimeType: 'image/png' },
     ]);
     applyServerFiles(THREAD, [FILE], 'replace');
     expect(draftAttachmentsOf(THREAD).map(chip => chip.mediaId ?? chip.id)).toEqual(['media-1', 'local-uploading']);
     // The one the server kept from this device keeps its local uri: the thumb is already here.
-    expect(draftAttachmentsOf(THREAD)[0]?.uri).toBe('');
+    expect(draftAttachmentsOf(THREAD)[0]?.uri).toBeUndefined();
   });
 
   test('a chip already known keeps its local uri when the server sends it back', () => {

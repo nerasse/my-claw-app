@@ -36,8 +36,11 @@ export function AttachmentView({
   const styles = useThemedStyles(createStyles);
   const [failed, setFailed] = useState(false);
   const [stageWidth, setStageWidth] = useState(0);
+  // The local copy where there is one, the server's where there is not. An empty uri is the
+  // shape a draft synced from another window used to carry: `??` read it as a local copy and
+  // the picture drew nowhere in the window that sent it (owner, 2026-12-05).
   const remote = mediaUrl(mediaBase, deviceInfo, att.id);
-  const uri = att.uri ?? remote;
+  const uri = att.uri || remote;
   // Only pictures have a shape worth measuring; asking for a voice note's header would be a
   // request for nothing.
   const ratio = useMediaRatio(

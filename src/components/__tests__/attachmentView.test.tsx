@@ -112,6 +112,15 @@ describe('AttachmentView with a cookie session', () => {
     expect(opened).toEqual([{ kind: 'pdf' }]);
   });
 
+
+  it('renders from the server when the bubble carries an empty local uri', async () => {
+    // A chip staged on one window and sent from another used to carry uri: '' into the bubble:
+    // `??` read the empty string as a local copy, the media url was never used, and the picture
+    // drew nowhere in the window that sent it until a reload (owner, 2026-12-05).
+    const tree = await render({ id: 'abc', type: 'image', filename: 'shot.png', uri: '' }, { deviceId: '', token: '' });
+    expect(imageUris(tree)).toEqual([`${BASE}/media/abc`]);
+  });
+
   it('has nothing to show before the identity resolves', async () => {
     const tree = await render({ id: 'abc', type: 'image', filename: 'shot.png' }, null);
     expect(imageUris(tree)).toEqual([]);

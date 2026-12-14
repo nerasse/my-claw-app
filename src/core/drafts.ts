@@ -177,7 +177,6 @@ function chipOf(file: PendingFileFrame): PendingAttachment {
   return {
     id: file.id,
     mediaId: file.id,
-    uri: '',
     filename: file.filename,
     type: file.type,
     mimeType: file.mimeType,

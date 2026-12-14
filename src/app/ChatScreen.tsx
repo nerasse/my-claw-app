@@ -622,7 +622,7 @@ export function ChatScreen({
     const prepared: PendingAttachment[] = [];
     for (const asset of assets) {
       const pending = pickAssetToPending(asset);
-      if (!pending) continue;
+      if (!pending || !pending.uri) continue;
       // content:// uris (gallery, Photo Picker) are unreadable by RN fetch: copy to the cache
       // through the bridge so the upload can read them.
       if (!pending.uri.startsWith('file://')) {
@@ -1028,7 +1028,9 @@ export function ChatScreen({
   const removeAttachment = useCallback(
     (id: string): void => {
       const staged = attachmentsRef.current.find(item => item.id === id);
-      if (Platform.OS === 'ios' && staged) deviceBridge.acknowledgeVoiceDraft(staged.uri, mediaBaseRef.current).catch(() => {});
+      // A held-mic take has a local uri; a chip synced from another window has none, and its
+      // native draft belongs to the window that recorded it.
+      if (Platform.OS === 'ios' && staged?.uri) deviceBridge.acknowledgeVoiceDraft(staged.uri, mediaBaseRef.current).catch(() => {});
       const inFlight = uploadsRef.current.get(id);
       uploadsRef.current.delete(id);
       setAttachments(current => current.filter(item => item.id !== id));

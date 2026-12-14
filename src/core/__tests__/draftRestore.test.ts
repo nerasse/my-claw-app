@@ -94,7 +94,9 @@ test('the files of a composer ride the sync that opens it, and the server list i
       { id: 'media-1', filename: 'photo.png', type: 'image', mimeType: 'image/png', sizeBytes: 3, ts: '2026-01-01T00:00:00.000Z' },
     ],
   });
-  expect(draftAttachmentsOf(THREAD).map(chip => [chip.mediaId, chip.uri])).toEqual([['media-1', '']]);
+  // No local uri on a chip the server holds: an empty string here used to pose as a local copy
+  // and won over the server's URL wherever `??` read it (owner, 2026-12-05).
+  expect(draftAttachmentsOf(THREAD).map(chip => [chip.mediaId, chip.uri])).toEqual([['media-1', undefined]]);
 
   // A chip removed on another device travels as the authoritative list, empty included.
   route({ type: 'draft.files.changed', threadId: THREAD, files: [], ts: 2 });

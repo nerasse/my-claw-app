@@ -34,7 +34,7 @@ export function VoicePlayer({
   /** Seeds the silhouette, so a recording keeps its shape across renders and reloads. */
   id: string;
   /** Local file while the note is on this device, else the authenticated media url. */
-  uri: string;
+  uri: string | undefined;
   durationMs?: number;
   /** Sitting on an accent-filled bubble, where the page colours have no contrast left. */
   onAccent?: boolean;
@@ -56,12 +56,14 @@ export function VoicePlayer({
   const progress = scrub ?? (total > 0 ? Math.min(1, position / total) : 0);
 
   const toggle = useCallback(() => {
+    // A staged chip synced from another window has no bytes here: nothing to play yet.
+    if (!uri) return;
     voicePlayback.toggle(uri, durationMs ?? 0).catch(() => {});
   }, [durationMs, uri]);
 
   const seekTo = useCallback(
     (fraction: number) => {
-      if (total <= 0) return;
+      if (total <= 0 || !uri) return;
       const clamped = Math.min(1, Math.max(0, fraction));
       voicePlayback.seek(uri, Math.round(clamped * total), total).catch(() => {});
     },
