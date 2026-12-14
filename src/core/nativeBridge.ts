@@ -302,6 +302,21 @@ export interface DeviceBridgeNative {
     transferId: string,
   ): Promise<{ status: number; body: string }>;
   /**
+   * The same transfer, cut into hash-verified chunks the server stages
+   * (docs/resumable-upload.md): a dropped connection resumes from the chunks the server
+   * already holds instead of restarting the whole file. Optional because only the Android
+   * module carries it -- the browser keeps the one-shot POST, its connections are not the
+   * weak link, and the caller falls back the same way.
+   */
+  uploadFileResumable?(
+    uri: string,
+    url: string,
+    filename: string,
+    type: string,
+    threadId: string,
+    transferId: string,
+  ): Promise<{ status: number; body: string }>;
+  /**
    * GETs a media url and stores the bytes: in Pictures (visible to the gallery app) when
    * `toGallery`, in Downloads otherwise. Runs on the native side because the URL carries the
    * auth token and the bytes never touch the JS heap. Progress events carry the `transferId`.
@@ -431,6 +446,9 @@ export const deviceBridge: DeviceBridgeNative = {
     native?.prepareFile(uri) ?? Promise.resolve({ uri, name: 'file', size: 0 }),
   uploadFile: (uri, url, filename, type, threadId, transferId) =>
     native?.uploadFile(uri, url, filename, type, threadId, transferId) ??
+    Promise.reject(new Error('DeviceBridge unavailable')),
+  uploadFileResumable: (uri, url, filename, type, threadId, transferId) =>
+    native?.uploadFileResumable?.(uri, url, filename, type, threadId, transferId) ??
     Promise.reject(new Error('DeviceBridge unavailable')),
   downloadFile: (url, filename, toGallery, transferId) =>
     native?.downloadFile(url, filename, toGallery, transferId) ??

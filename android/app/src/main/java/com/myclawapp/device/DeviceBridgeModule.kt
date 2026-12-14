@@ -63,6 +63,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
+import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 
 class DeviceBridgeModule(private val reactContext: ReactApplicationContext) : ReactContextBaseJavaModule() {
@@ -703,6 +704,217 @@ class DeviceBridgeModule(private val reactContext: ReactApplicationContext) : Re
         }
       }
     })
+  }
+
+  /** One resumable chunk: the ceiling of one request, and the resume's unit of work. */
+  private val chunkBytes = 512 * 1024
+
+  /** A weak connection gets this many chances per step, one second doubling, capped. */
+  private val chunkAttempts = 6
+
+  /**
+   * The resumable transfer behind `uploadFileResumable`, run end to end on one worker thread
+   * (docs/resumable-upload.md): hash the file, init the staging, send only the chunks the server
+   * does not hold, complete. Each step is retried on transport failures alone -- the protocol's
+   * steps are idempotent, so a request that died mid-flight is simply replayed, and the state
+   * fetch after a failure is what keeps a resumed transfer from re-sending what already landed.
+   *
+   * A server answer that is not 2xx is a refusal: no retry, the error reaches the composer.
+   */
+  @ReactMethod
+  fun uploadFileResumable(
+    uri: String,
+    url: String,
+    filename: String,
+    type: String,
+    threadId: String,
+    transferId: String,
+    promise: Promise,
+  ) {
+    resumableWorker.execute {
+      try {
+        val (status, body) = runResumableUpload(uri, url, filename, type, threadId, transferId)
+        val map = Arguments.createMap()
+        map.putInt("status", status)
+        map.putString("body", body)
+        promise.resolve(map)
+      } catch (e: Exception) {
+        promise.reject("UPLOAD_FAILED", e.message ?: "upload failed")
+      }
+    }
+  }
+
+  private val resumableWorker: java.util.concurrent.ExecutorService =
+    java.util.concurrent.Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "claw-chunk-upload") }
+
+  private fun runResumableUpload(
+    uri: String,
+    url: String,
+    filename: String,
+    type: String,
+    threadId: String,
+    transferId: String,
+  ): Pair<Int, String> {
+    val parsed = try {
+      Uri.parse(uri)
+    } catch (e: Exception) {
+      throw IOException("bad uri")
+    }
+    val length = fileLength(parsed)
+    if (length < 0) throw IOException("cannot read $uri")
+    val uploadId = java.util.UUID.randomUUID().toString()
+    val totalHash = sha256OfUri(parsed)
+    val chunkCount = ((length + chunkBytes - 1) / chunkBytes).toInt()
+
+    withRetries("init") {
+      val request = DeviceCredentials.applyTo(Request.Builder(), reactContext)
+        .url("$url/upload/init")
+        .post(ByteArray(0).toRequestBody(null))
+        .header("x-upload-id", uploadId)
+        .header("x-thread-id", threadId)
+        .header("x-filename", Uri.encode(filename))
+        .header("x-type", type)
+        .header("x-total-size", length.toString())
+        .header("x-total-hash", totalHash)
+        .header("x-chunk-size", chunkBytes.toString())
+        .header("x-chunk-count", chunkCount.toString())
+        .build()
+      uploadClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) throw RefusedException("init: server answered ${response.code}")
+      }
+    }
+
+    // The resume's whole point: ask first, send only the gap.
+    val held = withRetries("state") {
+      val request = DeviceCredentials.applyTo(Request.Builder(), reactContext)
+        .url("$url/upload/state?upload=$uploadId")
+        .get()
+        .build()
+      uploadClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) throw RefusedException("state: server answered ${response.code}")
+        val state = org.json.JSONObject(response.body?.string() ?: "{}")
+        val heldList = mutableListOf<Int>()
+        val array = state.optJSONArray("held")
+        for (i in 0 until (array?.length() ?: 0)) heldList.add(array!!.getInt(i))
+        heldList
+      }
+    }.toSet()
+
+    // One sequential pass over the source, in chunk order: a chunk already held is read to keep
+    // the position and skipped, a missing one is hashed from memory and sent. The file is hashed
+    // once up front, so what leaves the phone is exactly what the total hash names whatever the
+    // picker's storage did in between.
+    var uploaded = 0L
+    val input = reactContext.contentResolver.openInputStream(parsed)
+      ?: throw IOException("cannot open $parsed")
+    input.use { stream ->
+      for (index in 0 until chunkCount) {
+        val size = if (index == chunkCount - 1) (length - index.toLong() * chunkBytes).toInt() else chunkBytes
+        val bytes = readFully(stream, size)
+        if (index !in held) {
+          val chunkHash = sha256Hex(bytes)
+          withRetries("chunk $index") {
+            val body = object : RequestBody() {
+              override fun contentType(): MediaType? = "application/octet-stream".toMediaTypeOrNull()
+
+              override fun contentLength(): Long = bytes.size.toLong()
+
+              override fun writeTo(sink: BufferedSink) {
+                var written = 0L
+                var lastEmit = 0L
+                var offset = 0
+                while (offset < bytes.size) {
+                  val n = minOf(64 * 1024, bytes.size - offset)
+                  sink.write(bytes, offset, n)
+                  offset += n
+                  written += n
+                  if (written - lastEmit >= 256L * 1024 || written == bytes.size.toLong()) {
+                    lastEmit = written
+                    emitTransferProgress(transferId, uploaded + written, length)
+                  }
+                }
+              }
+            }
+            val request = DeviceCredentials.applyTo(Request.Builder(), reactContext)
+              .url("$url/upload/chunk")
+              .post(body)
+              .header("x-upload-id", uploadId)
+              .header("x-chunk-index", index.toString())
+              .header("x-chunk-hash", chunkHash)
+              .build()
+            uploadClient.newCall(request).execute().use { response ->
+              if (!response.isSuccessful) throw RefusedException("chunk $index: server answered ${response.code}")
+            }
+          }
+        }
+        uploaded += bytes.size
+        emitTransferProgress(transferId, uploaded, length)
+      }
+    }
+
+    val complete = withRetries("complete") {
+      val request = DeviceCredentials.applyTo(Request.Builder(), reactContext)
+        .url("$url/upload/complete")
+        .post(ByteArray(0).toRequestBody(null))
+        .header("x-upload-id", uploadId)
+        .build()
+      uploadClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) throw RefusedException("complete: server answered ${response.code}")
+        response.code to (response.body?.string() ?: "")
+      }
+    }
+    return complete
+  }
+
+  /** A server answer is final; only the road to it is retried. */
+  private class RefusedException(message: String) : Exception(message)
+
+  private fun <T> withRetries(step: String, block: () -> T): T {
+    var last: IOException? = null
+    for (attempt in 0 until chunkAttempts) {
+      try {
+        return block()
+      } catch (e: RefusedException) {
+        throw e
+      } catch (e: IOException) {
+        last = e
+        // Doubling backoff, capped: the weak connection that made the request die gets a
+        // moment to come back, not a spin.
+        Thread.sleep(minOf(1000L shl attempt, 15_000L))
+      }
+    }
+    throw IOException("$step failed after $chunkAttempts attempts: ${last?.message ?: "no connection"}")
+  }
+
+  private fun readFully(stream: java.io.InputStream, size: Int): ByteArray {
+    val bytes = ByteArray(size)
+    var offset = 0
+    while (offset < size) {
+      val read = stream.read(bytes, offset, size - offset)
+      if (read < 0) throw IOException("source shrank mid-upload")
+      offset += read
+    }
+    return bytes
+  }
+
+  private fun sha256Hex(bytes: ByteArray): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    return digest.digest(bytes).joinToString("") { byte -> "%02x".format(byte) }
+  }
+
+  private fun sha256OfUri(uri: Uri): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    val input = reactContext.contentResolver.openInputStream(uri)
+      ?: throw IOException("cannot open $uri")
+    input.use { stream ->
+      val buffer = ByteArray(64 * 1024)
+      while (true) {
+        val read = stream.read(buffer)
+        if (read < 0) break
+        digest.update(buffer, 0, read)
+      }
+    }
+    return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
   }
 
   /** Byte size of a file:// or content:// uri, or -1 when it cannot be read. */

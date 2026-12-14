@@ -230,6 +230,9 @@ jest.mock('./src/core/nativeBridge', () => ({
     uploadFile: jest.fn(() =>
       Promise.resolve({ status: 200, body: JSON.stringify({ id: 'media-1' }) }),
     ),
+    uploadFileResumable: jest.fn(() =>
+      Promise.resolve({ status: 200, body: JSON.stringify({ id: 'media-1' }) }),
+    ),
     downloadFile: jest.fn(() =>
       Promise.resolve({ path: '/storage/Pictures/my-claw/file' }),
     ),

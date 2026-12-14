@@ -44,6 +44,15 @@ export class UploadRefused extends Error {
 const RETRY_DELAY_MS = 400;
 
 /**
+ * Past this size a file travels as hash-verified chunks the server stages, so a dropped
+ * connection resumes from what already landed instead of restarting the whole transfer (the
+ * protocol: the server's docs/resumable-upload.md). Under it, one POST is the cheaper
+ * answer. The chunk size lives with the transfer itself (the native module, the server's
+ * ceiling); this is only the switch.
+ */
+const RESUMABLE_MIN_BYTES = 1024 * 1024;
+
+/**
  * A failure with no answer behind it: the request never reached the server.
  *
  * Retrying that one is the whole point. A browser replays an idempotent request on a connection
@@ -166,14 +175,27 @@ export async function uploadMedia(
     // The bytes are held, not fetched: a chip without a local copy cannot be uploaded, and the
     // send never tries (its mediaId stands for the bytes already on the server).
     if (!attachment.uri) throw new UploadRefused(0, "no local copy to upload");
-    const response = await deviceBridge.uploadFile(
-      attachment.uri,
-      url,
-      attachment.filename,
-      attachment.mimeType,
-      threadId,
-      transferId,
-    );
+    const transfer = deviceBridge.uploadFileResumable;
+    const response =
+      attachment.sizeBytes !== undefined &&
+      attachment.sizeBytes > RESUMABLE_MIN_BYTES &&
+      transfer
+        ? await transfer(
+            attachment.uri,
+            url,
+            attachment.filename,
+            attachment.mimeType,
+            threadId,
+            transferId,
+          )
+        : await deviceBridge.uploadFile(
+            attachment.uri,
+            url,
+            attachment.filename,
+            attachment.mimeType,
+            threadId,
+            transferId,
+          );
     if (response.status < 200 || response.status >= 300) {
       throw new UploadRefused(response.status, response.body);
     }
