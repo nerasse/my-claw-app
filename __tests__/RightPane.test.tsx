@@ -218,7 +218,6 @@ describe('every viewer survives the round trip', () => {
     { kind: 'text', url: 'http://h/m/2', filename: 'notes.md', file: 'markdown' },
     { kind: 'text', url: 'http://h/m/3', filename: 'main.ts', file: 'code' },
     { kind: 'video', url: 'http://h/m/4', filename: 'clip.mp4' },
-    { kind: 'svg', url: 'http://h/m/5', filename: 'logo.svg' },
     { kind: 'pdf', url: 'http://h/m/6', filename: 'doc.pdf' },
     { kind: 'html', url: 'http://h/m/7', filename: 'page.html' },
     { kind: 'office', url: 'http://h/m/8', filename: 'letter.docx' },

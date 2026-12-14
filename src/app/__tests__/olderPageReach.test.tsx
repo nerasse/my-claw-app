@@ -50,7 +50,6 @@ function render(onLoadOlder: () => void) {
           onOpenImage={noop}
           onOpenText={noop}
           onOpenVideo={noop}
-          onOpenSvg={noop}
           onOpenPdf={noop}
           onOpenHtml={noop}
           onOpenOffice={noop}

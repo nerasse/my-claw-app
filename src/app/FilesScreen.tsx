@@ -86,7 +86,6 @@ export function FilesScreen({
   onOpenImage,
   onOpenText,
   onOpenVideo,
-  onOpenSvg,
   onOpenPdf,
   onOpenHtml,
   onOpenOffice,
@@ -103,7 +102,6 @@ export function FilesScreen({
   onOpenImage: (images: MediaItem[], index: number) => void;
   onOpenText: (file: { url: string; filename: string; kind?: FileKind }) => void;
   onOpenVideo: (file: { url: string; filename: string }) => void;
-  onOpenSvg: (file: { url: string; filename: string }) => void;
   onOpenPdf: (file: { url: string; filename: string }) => void;
   onOpenHtml: (file: { url: string; filename: string }) => void;
   onOpenOffice: (file: { url: string; filename: string }) => void;
@@ -129,14 +127,13 @@ export function FilesScreen({
       if (kind === 'image') onOpenImage([{ ...target }], 0);
       else if (kind === 'text' || kind === 'code') onOpenText({ ...target, kind: item.kind });
       else if (kind === 'video') onOpenVideo(target);
-      else if (kind === 'svg') onOpenSvg(target);
       else if (kind === 'pdf') onOpenPdf(target);
       else if (kind === 'html') onOpenHtml(target);
       else if (kind === 'office') onOpenOffice(target);
       else if (kind === 'archive') onOpenArchive(target);
       else setViewer(item);
     },
-    [deviceInfo, mediaBase, onOpenImage, onOpenText, onOpenVideo, onOpenSvg, onOpenPdf, onOpenHtml, onOpenOffice, onOpenArchive],
+    [deviceInfo, mediaBase, onOpenImage, onOpenText, onOpenVideo, onOpenPdf, onOpenHtml, onOpenOffice, onOpenArchive],
   );
 
   const renderFile = useCallback(

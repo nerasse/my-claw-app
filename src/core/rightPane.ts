@@ -55,7 +55,6 @@ export type ViewerKind =
   | 'image'
   | 'text'
   | 'video'
-  | 'svg'
   | 'pdf'
   | 'html'
   | 'office'
@@ -84,7 +83,6 @@ export type ViewerState =
   | { kind: 'image'; images: ViewerImage[]; index: number }
   | { kind: 'text'; url: string; filename: string; file?: FileKind }
   | { kind: 'video'; url: string; filename: string }
-  | { kind: 'svg'; url: string; filename: string }
   | { kind: 'pdf'; url: string; filename: string }
   | { kind: 'html'; url: string; filename: string }
   | { kind: 'office'; url: string; filename: string }
@@ -94,7 +92,7 @@ export type ViewerState =
 
 const EMPTY: RightPaneState = { page: 'none', window: null, viewer: null, expanded: false, settingsPage: 'index' };
 const COLUMN_KINDS: readonly PaneKind[] = ['settings', 'files', 'system-files', 'status', 'stats', 'approvals', 'archives', 'instructions', 'browser'];
-const VIEWER_KINDS: readonly ViewerKind[] = ['image', 'text', 'video', 'svg', 'pdf', 'html', 'office', 'archive', 'file', 'skill'];
+const VIEWER_KINDS: readonly ViewerKind[] = ['image', 'text', 'video', 'pdf', 'html', 'office', 'archive', 'file', 'skill'];
 
 let state: RightPaneState = EMPTY;
 const listeners = new Set<() => void>();

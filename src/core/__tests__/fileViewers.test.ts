@@ -22,14 +22,23 @@ describe('viewerFor', () => {
     expect(viewerFor('file', 'query.sql')).toBe('code');
   });
 
-  it('draws a picture, a film, a sound, a drawing and a PDF with their own viewers', () => {
+  it('draws a picture, a film, a sound and a PDF with their own viewers', () => {
     expect(viewerFor('image', 'shot.png')).toBe('image');
     expect(viewerFor('video', 'clip.mp4')).toBe('video');
     expect(viewerFor('audio', 'voice.m4a')).toBe('audio');
-    expect(viewerFor('file', 'logo.svg')).toBe('svg');
     expect(viewerFor('file', 'report.pdf')).toBe('pdf');
     expect(viewerFor('file', 'capture', 'pdf')).toBe('pdf');
+  });
+
+  // Every web document opens in the one engine that renders web documents: a page, an old .htm,
+  // an XHTML file and a drawing alike (owner, 2026-12-14: "tout ce qui est Web soit affichable").
+  it('sends every web dialect, drawing included, to the web viewer', () => {
     expect(viewerFor('file', 'index.html')).toBe('html');
+    expect(viewerFor('file', 'archive.HTM')).toBe('html');
+    expect(viewerFor('file', 'page.xhtml')).toBe('html');
+    expect(viewerFor('file', 'logo.svg')).toBe('html');
+    expect(viewerFor('file', 'unnamed', 'html')).toBe('html');
+    expect(viewerFor('file', 'unnamed', 'svg')).toBe('html');
   });
 
   it('reads a document as its text and an archive as its entry list', () => {

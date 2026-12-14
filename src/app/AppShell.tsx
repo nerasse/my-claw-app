@@ -286,7 +286,6 @@ import { ImageViewer } from './ImageViewer';
 import { SelectionViewer } from './SelectionViewer';
 import { TextViewer } from './TextViewer';
 import { VideoViewer } from './VideoViewer';
-import { SvgViewer } from './SvgViewer';
 import { PdfViewer } from './PdfViewer';
 import { HtmlViewer } from './HtmlViewer';
 import { ArchiveViewer } from './ArchiveViewer';
@@ -845,7 +844,6 @@ export function AppShell(): React.JSX.Element {
   const imageViewer = viewer?.kind === 'image' ? viewer : null;
   const textViewer = viewer?.kind === 'text' ? viewer : null;
   const videoViewer = viewer?.kind === 'video' ? viewer : null;
-  const svgViewer = viewer?.kind === 'svg' ? viewer : null;
   const pdfViewer = viewer?.kind === 'pdf' ? viewer : null;
   const htmlViewer = viewer?.kind === 'html' ? viewer : null;
   const officeViewer = viewer?.kind === 'office' ? viewer : null;
@@ -868,9 +866,6 @@ export function AppShell(): React.JSX.Element {
   }, []);
   const openVideoViewer = useCallback((target: { url: string; filename: string }): void => {
     rightPane.openViewer({ kind: 'video', ...target });
-  }, []);
-  const openSvgViewer = useCallback((target: { url: string; filename: string }): void => {
-    rightPane.openViewer({ kind: 'svg', ...target });
   }, []);
   const openPdfViewer = useCallback((target: { url: string; filename: string }): void => {
     rightPane.openViewer({ kind: 'pdf', ...target });
@@ -4616,7 +4611,6 @@ export function AppShell(): React.JSX.Element {
             onOpenImage={openImage}
             onOpenText={openTextViewer}
             onOpenVideo={openVideoViewer}
-            onOpenSvg={openSvgViewer}
             onOpenPdf={openPdfViewer}
             onOpenHtml={openHtmlViewer}
             onOpenOffice={openOfficeViewer}
@@ -4690,7 +4684,7 @@ export function AppShell(): React.JSX.Element {
    * the two places, never both.
    */
   const anyViewerOpen = Boolean(
-    imageViewer || textViewer || videoViewer || svgViewer || pdfViewer || htmlViewer || officeViewer || archiveViewer || fileViewer || skillViewer,
+    imageViewer || textViewer || videoViewer || pdfViewer || htmlViewer || officeViewer || archiveViewer || fileViewer || skillViewer,
   );
   const viewerInPane = split && anyViewerOpen && !viewerExpanded;
   const toggleViewerFullscreen = useCallback((): void => rightPane.setExpanded(!rightPane.get().expanded), []);
@@ -4722,16 +4716,6 @@ export function AppShell(): React.JSX.Element {
         <VideoViewer
           url={videoViewer.url}
           filename={videoViewer.filename}
-          embedded={viewerInPane}
-          onToggleFullscreen={fullscreenToggle}
-          onClose={closeViewers}
-        />
-      ) : null}
-
-      {svgViewer ? (
-        <SvgViewer
-          url={svgViewer.url}
-          filename={svgViewer.filename}
           embedded={viewerInPane}
           onToggleFullscreen={fullscreenToggle}
           onClose={closeViewers}
@@ -5605,8 +5589,7 @@ export function AppShell(): React.JSX.Element {
               onOpenImage={openImage}
               onOpenText={openTextViewer}
               onOpenVideo={openVideoViewer}
-              onOpenSvg={openSvgViewer}
-              onOpenPdf={openPdfViewer}
+                onOpenPdf={openPdfViewer}
               onOpenHtml={openHtmlViewer}
               onOpenOffice={openOfficeViewer}
               onOpenArchive={openArchiveViewer}

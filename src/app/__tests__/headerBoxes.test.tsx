@@ -45,7 +45,6 @@ function mount(over: Record<string, unknown> = {}): ReactTestRenderer.ReactTestR
           onOpenImage={noop}
           onOpenText={noop}
           onOpenVideo={noop}
-          onOpenSvg={noop}
           onOpenPdf={noop}
           onOpenHtml={noop}
           onOpenOffice={noop}

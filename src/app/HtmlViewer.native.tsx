@@ -1,16 +1,24 @@
 import { CloseIcon } from '../components/icons';
 /**
- * The Android host for a web page: a WebView with JavaScript on, over the server's render view.
+ * The Android host for every web document: a page (html, htm, xhtml) or a drawing (svg), in one
+ * WebView with JavaScript on, over the server's render view.
  *
  * A generated page is an artifact, not a listing: it renders as itself, scripts and all, the way
- * a chart or a canvas from a CDN deserves (owner, 2026-12-14). The fence moved with it. The URL
- * the WebView loads carries `?view=render`, whose CSP refuses `'self'` on every directive, so
- * the page's code reaches the internet but never this origin's APIs; the credential in that URL
- * is the read-only media ticket (`media-ticket.ts`), not the device token. A raw open of the same
- * file, without the render view, still gets the `default-src 'none'` page of the old fence.
+ * a chart or a canvas from a CDN deserves (owner, 2026-12-14). A drawing is the same kind of
+ * document -- a plotting library writes its colours into a `<style>` block and its gradients
+ * into filters, and the native SVG view only ever draws a subset of that, which is why an SVG
+ * opens here too.
+ *
+ * The fence moved with it. The URL the WebView loads carries `?view=render`, whose CSP refuses
+ * `'self'` on every directive, so the page's code reaches the internet but never this origin's
+ * APIs; the credential in that URL is the read-only media ticket (`media-ticket.ts`), not the
+ * device token. A raw open of the same file, without the render view, still gets the
+ * `default-src 'none'` page of the old fence.
  *
  * `originWhitelist` stays `['*']`: the document's origin is the server's and a redirect inside it
- * must not blank the view. The source face of the toggle reads the same file as code.
+ * must not blank the view. When the engine refuses the URL itself -- a 401 after the ticket
+ * turned, a connection error -- the stage falls back to the source face rather than sit blank:
+ * the file is always readable, even when it cannot be drawn.
  */
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
@@ -44,6 +52,8 @@ export function HtmlViewer({
   useDismissKeyboard();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [source, setSource] = useState(false);
+  /** The engine refused the document: the source face is then the only honest answer. */
+  const [fellBack, setFellBack] = useState(false);
   const [text, setText] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
 
@@ -68,6 +78,13 @@ export function HtmlViewer({
     };
   }, [source, url, text, textError]);
 
+  /** The view could not load the document at all; a subresource refusal is not this. */
+  const failRender = (): void => {
+    setStatus('error');
+    setSource(true);
+    setFellBack(true);
+  };
+
   return (
     <ViewerStage embedded={embedded} insetTop style={styles.stage}>
       <View style={styles.topBar}>
@@ -87,6 +104,10 @@ export function HtmlViewer({
           <CloseIcon size={18} tone="text" />
         </Pressable>
       </View>
+
+      {fellBack ? (
+        <Text style={styles.notice}>this document could not be drawn, so here is its source</Text>
+      ) : null}
 
       <View style={styles.body}>
         {source ? (
@@ -114,7 +135,7 @@ export function HtmlViewer({
               originWhitelist={['*']}
               setSupportMultipleWindows={false}
               onLoadEnd={() => setStatus(current => (current === 'error' ? current : 'ready'))}
-              onError={() => setStatus('error')}
+              onError={failRender}
               style={styles.web}
             />
             {status === 'loading' ? (
@@ -169,4 +190,11 @@ const createStyles = (palette: Palette) => ({
     padding: space.lg,
   },
   error: { textAlign: 'center' as const, fontSize: font.meta, color: palette.textFaint, padding: space.lg },
+  notice: {
+    fontSize: font.small,
+    color: palette.textFaint,
+    backgroundColor: palette.surfaceAlt,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+  },
 });

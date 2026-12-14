@@ -40,7 +40,7 @@ export function withView(url: string, view: 'text' | 'list' | 'render'): string 
  * picked but not yet sent, and a turn replayed from a log older than `kind`, have only a name, and
  * `kindForName` reads it. The coarse `type` is the last resort, which is all any caller had before.
  */
-export type ViewerKind = 'image' | 'svg' | 'text' | 'code' | 'video' | 'audio' | 'pdf' | 'html' | 'office' | 'archive' | 'file';
+export type ViewerKind = 'image' | 'text' | 'code' | 'video' | 'audio' | 'pdf' | 'html' | 'office' | 'archive' | 'file';
 
 export function viewerFor(
   type: 'image' | 'audio' | 'video' | 'file',
@@ -51,8 +51,6 @@ export function viewerFor(
   switch (resolved) {
     case 'image':
       return 'image';
-    case 'svg':
-      return 'svg';
     case 'video':
       return 'video';
     case 'audio':
@@ -66,10 +64,13 @@ export function viewerFor(
     case 'json':
     case 'csv':
       return 'code';
-    // A page gets the artifact treatment rather than its source: the sandboxed WebView over the
-    // server's render view, scripts on and the CSP refusing 'self' behind it (2026-12-14). The
-    // source stays one tap away in the viewer itself.
+    // Every web document gets the artifact treatment rather than its source: the sandboxed
+    // WebView over the server's render view, scripts on and the CSP refusing 'self' behind it
+    // (2026-12-14). A drawing belongs here too -- the same engine draws `<style>` blocks,
+    // gradients and filters whole, where the native SVG view only ever covered a subset (owner:
+    // "tout ce qui est Web soit affichable"). The source stays one tap away in the viewer itself.
     case 'html':
+    case 'svg':
       return 'html';
     // Both travel as something the app can read: the server extracts a document's text and lists
     // an archive's entries (docs/file-preview.md).

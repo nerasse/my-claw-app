@@ -203,7 +203,6 @@ export function ChatScreen({
   onOpenImage,
   onOpenText,
   onOpenVideo,
-  onOpenSvg,
   onOpenPdf,
   onOpenHtml,
   onOpenOffice,
@@ -268,7 +267,6 @@ export function ChatScreen({
   onOpenImage: (images: MediaItem[], index: number) => void;
   onOpenText: (target: { url: string; filename: string; kind?: FileKind }) => void;
   onOpenVideo: (target: { url: string; filename: string }) => void;
-  onOpenSvg: (target: { url: string; filename: string }) => void;
   onOpenPdf: (target: { url: string; filename: string }) => void;
   onOpenHtml: (target: { url: string; filename: string }) => void;
   onOpenOffice: (target: { url: string; filename: string }) => void;
@@ -991,14 +989,13 @@ export function ChatScreen({
       // Prose and code are the same reader, which picks its rendering from the file's kind.
       if (kind === 'text' || kind === 'code') return onOpenText(target);
       if (kind === 'video') return onOpenVideo(target);
-      if (kind === 'svg') return onOpenSvg(target);
       if (kind === 'pdf') return onOpenPdf(target);
       if (kind === 'html') return onOpenHtml(target);
       if (kind === 'office') return onOpenOffice(target);
       if (kind === 'archive') return onOpenArchive(target);
       return onOpenFile(target);
     },
-    [onOpenImage, onOpenText, onOpenVideo, onOpenSvg, onOpenPdf, onOpenHtml, onOpenOffice, onOpenArchive, onOpenFile],
+    [onOpenImage, onOpenText, onOpenVideo, onOpenPdf, onOpenHtml, onOpenOffice, onOpenArchive, onOpenFile],
   );
 
   /**
