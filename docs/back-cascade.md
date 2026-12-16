@@ -21,7 +21,9 @@ what the back key does. In groups, top to bottom:
 3. **Absolute pages**: the agents roster (thread and global), the status page, the instructions
    page (its editor first), the delete confirmation of a job, then the jobs page (its editor, then
    its runs page, then the list).
-4. **Viewers**: image, text, video, file.
+4. **Any viewer** over the conversation: one slot, so one rung -- a picture, a text, a film, a
+   PDF, a page, a drawing, an office document, an archive, the download card, a skill. It used to
+   be four kinds that had their own setter, and a page fell through to the thread list.
 5. **Queued approvals**: one press dismisses one request.
 6. **Confirmations and sheets** named in the list: delete a file, delete a conversation, the
    workspace picker, the discard question of a dirty tag editor, rename a conversation, the model

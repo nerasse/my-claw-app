@@ -307,3 +307,41 @@ describe('sheets the cascade used to let the press through', () => {
     await settleAndUnmount(tree);
   });
 });
+
+/**
+ * A viewer over the conversation is the innermost layer there is.
+ *
+ * It used to be closed by kind: the four kinds that had their own setter answered a back press,
+ * and a page (or a PDF, an office document, a drawing) fell through the cascade to the thread
+ * list -- the owner opened an HTML preview, pressed back, and lost the conversation.
+ */
+describe('a viewer over the conversation', () => {
+  test('a page closes on back, and the conversation stays', async () => {
+    const tree = await renderApp();
+    await listSessions();
+    await ReactTestRenderer.act(async () => {
+      chatStore.seedHistory(THREAD, [
+        {
+          id: 'h-web',
+          role: 'user',
+          text: '',
+          ts: '2026-01-01T10:00:00.000Z',
+          // No `kind`: a message the owner just sent carries the file's name and nothing else,
+          // and the viewer the shell opened for it used to inherit that hole as its own `kind`
+          // (owner, 2026-12-16: the chip did nothing at all).
+          attachments: [{ id: 'page1', type: 'file', filename: 'report.html', mimeType: 'text/html' }],
+        },
+      ]);
+    });
+
+    await pressLabel(tree, 'Open attachment report.html');
+    await waitFor(() => labelsOf(tree).includes('Close file view'));
+    expect(chatVisible(tree)).toBe(true);
+
+    expect(await hardwareBack()).toBe(true);
+    await waitFor(() => !labelsOf(tree).includes('Close file view'));
+    expect(labelsOf(tree).includes('Message to send')).toBe(true);
+
+    await settleAndUnmount(tree);
+  });
+});

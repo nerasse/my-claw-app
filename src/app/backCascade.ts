@@ -83,14 +83,13 @@ export interface BackLayers {
   setJobSessions: (value: JobSessionsPage | null) => void;
   jobSessionsRef: Cell<JobSessionsPage | null>;
   setJobRuns: (value: null | ((current: JobRunEntry[] | null) => JobRunEntry[] | null)) => void;
-  imageViewer: unknown;
-  setImageViewer: (value: null) => void;
-  textViewer: unknown;
-  setTextViewer: (value: null) => void;
-  videoViewer: unknown;
-  setVideoViewer: (value: null) => void;
-  fileViewer: unknown;
-  setFileViewer: (value: null) => void;
+  /**
+   * Any viewer over the thread -- a picture, a page, a PDF, a drawing. One slot in the shell, so
+   * one entry here: closing only the handful of kinds that used to have their own setter left a
+   * back press on an HTML preview to fall through to the thread list (owner, 2026-12-16).
+   */
+  viewer: unknown;
+  closeViewer: () => void;
   /**
    * How many approval requests are queued, not the queue itself: the shell keys its snapshot on
    * this number, and handing over the array would make every unrelated change of it a new
@@ -151,8 +150,6 @@ export interface BackLayers {
   setSkillTargets: (value: null) => void;
   skillReplace: unknown;
   setSkillReplace: (value: null) => void;
-  skillViewer: unknown;
-  setSkillViewer: (value: null) => void;
   setSkillsNotice: (value: null) => void;
   settingsOpen: boolean;
   setSettingsOpen: (value: false) => void;
@@ -245,14 +242,8 @@ export function closeTopLayer(layers: BackLayers): boolean {
     setJobSessions,
     jobSessionsRef,
     setJobRuns,
-    imageViewer,
-    setImageViewer,
-    textViewer,
-    setTextViewer,
-    videoViewer,
-    setVideoViewer,
-    fileViewer,
-    setFileViewer,
+    viewer,
+    closeViewer,
     approvalCount,
     setApprovals,
     fileToDelete,
@@ -306,8 +297,6 @@ export function closeTopLayer(layers: BackLayers): boolean {
     setSkillTargets,
     skillReplace,
     setSkillReplace,
-    skillViewer,
-    setSkillViewer,
     setSkillsNotice,
     settingsOpen,
     setSettingsOpen,
@@ -424,20 +413,8 @@ export function closeTopLayer(layers: BackLayers): boolean {
     setJobsOpen(false);
     return true;
   }
-  if (imageViewer) {
-    setImageViewer(null);
-    return true;
-  }
-  if (textViewer) {
-    setTextViewer(null);
-    return true;
-  }
-  if (videoViewer) {
-    setVideoViewer(null);
-    return true;
-  }
-  if (fileViewer) {
-    setFileViewer(null);
+  if (viewer) {
+    closeViewer();
     return true;
   }
   if (approvalCount > 0) {
@@ -541,10 +518,6 @@ export function closeTopLayer(layers: BackLayers): boolean {
     setSkillMenu(null);
     setSkillTargets(null);
     setSkillReplace(null);
-    return true;
-  }
-  if (skillViewer) {
-    setSkillViewer(null);
     return true;
   }
   if (settingsOpen) {

@@ -269,7 +269,11 @@ export const Bubble = React.memo(function BubbleView({
         {item.location ? <LocationView location={item.location} onAccent={!agent} /> : null}
         {!agent ? attachmentsEl : null}
         {textEl}
-        {agent ? attachmentsEl : null}
+        {/* A chip under a paragraph had its top edge on the last line's descenders (owner,
+            2026-12-16): the file is its own block, so it gets a block's leading. */}
+        {agent && item.attachments.length > 0 ? (
+          <View style={item.text ? styles.attachmentsAfterText : undefined}>{attachmentsEl}</View>
+        ) : null}
 
         {/* Below the outcome line, folded: what a command produced too much of to state inline
             (a compaction summary). Reading it is a choice, not a wall of text in the thread. */}
@@ -344,6 +348,7 @@ export const Bubble = React.memo(function BubbleView({
 
 const createStyles = (palette: Palette, _dark: boolean, scale: number) => ({
   row: { width: '100%' as const, flexDirection: 'row' as const, marginBottom: space.xs },
+  attachmentsAfterText: { marginTop: space.sm },
   rowGrouped: { marginBottom: 1 },
   /**
    * A line of a run's spine: as tall as a tool row, so the group's dot, pinned on that height, is

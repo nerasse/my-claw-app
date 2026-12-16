@@ -865,22 +865,27 @@ export function AppShell(): React.JSX.Element {
     rightPane.openViewer({ kind: 'text', url: target.url, filename: target.filename, ...(target.kind ? { file: target.kind } : {}) });
   }, []);
   const openVideoViewer = useCallback((target: { url: string; filename: string }): void => {
-    rightPane.openViewer({ kind: 'video', ...target });
+    rightPane.openViewer({ kind: 'video', url: target.url, filename: target.filename });
   }, []);
+  // The payload names its own `kind` too, and it is the file's (docs/file-preview.md), not the
+  // slot's. Spreading a target into the viewer state let it overwrite the discriminant: an
+  // attachment with no `kind` yet (a message the owner just sent, a replayed turn) produced a
+  // viewer with `kind: undefined` -- stored, and drawn by nobody, so the chip read as dead
+  // (found on the emulator, 2026-12-16). Every opener copies the fields it means to pass.
   const openPdfViewer = useCallback((target: { url: string; filename: string }): void => {
-    rightPane.openViewer({ kind: 'pdf', ...target });
+    rightPane.openViewer({ kind: 'pdf', url: target.url, filename: target.filename });
   }, []);
   const openHtmlViewer = useCallback((target: { url: string; filename: string }): void => {
-    rightPane.openViewer({ kind: 'html', ...target });
+    rightPane.openViewer({ kind: 'html', url: target.url, filename: target.filename });
   }, []);
   const openOfficeViewer = useCallback((target: { url: string; filename: string }): void => {
-    rightPane.openViewer({ kind: 'office', ...target });
+    rightPane.openViewer({ kind: 'office', url: target.url, filename: target.filename });
   }, []);
   const openArchiveViewer = useCallback((target: { url: string; filename: string }): void => {
-    rightPane.openViewer({ kind: 'archive', ...target });
+    rightPane.openViewer({ kind: 'archive', url: target.url, filename: target.filename });
   }, []);
   const openFileViewer = useCallback((target: { url: string; filename: string; sizeBytes?: number }): void => {
-    rightPane.openViewer({ kind: 'file', ...target });
+    rightPane.openViewer({ kind: 'file', url: target.url, filename: target.filename, ...(target.sizeBytes !== undefined ? { sizeBytes: target.sizeBytes } : {}) });
   }, []);
   const openSkillViewer = useCallback((target: { url: string; skill: SkillEntry }): void => {
     rightPane.openViewer({ kind: 'skill', url: target.url, skill: target.skill });
@@ -1891,14 +1896,8 @@ export function AppShell(): React.JSX.Element {
         setJobSessions,
         jobSessionsRef,
         setJobRuns,
-        imageViewer,
-        setImageViewer: closeViewers,
-        textViewer,
-        setTextViewer: closeViewers,
-        videoViewer,
-        setVideoViewer: closeViewers,
-        fileViewer,
-        setFileViewer: closeViewers,
+        viewer,
+        closeViewer: closeViewers,
         approvalCount: approvals.length,
         setApprovals,
         fileToDelete,
@@ -1952,8 +1951,6 @@ export function AppShell(): React.JSX.Element {
         setSkillTargets,
         skillReplace,
         setSkillReplace,
-        skillViewer,
-        setSkillViewer: closeViewers,
         setSkillsNotice,
         settingsOpen,
         setSettingsOpen,
@@ -2016,7 +2013,7 @@ export function AppShell(): React.JSX.Element {
       fileToDelete,
       filesOpen,
       handoff,
-      imageViewer,
+      viewer,
       moreOpen,
       instructionsPageEditing,
       instructionsPageOpen,
@@ -2047,7 +2044,6 @@ export function AppShell(): React.JSX.Element {
       skillMenu,
       skillReplace,
       skillTargets,
-      skillViewer,
       statusOpen,
       statsOpen,
       closeStats,
@@ -2064,7 +2060,6 @@ export function AppShell(): React.JSX.Element {
       tagEditorDirty,
       tagEditorDiscard,
       tagToDelete,
-      textViewer,
       threadMenu,
       threadToRename,
       folderMenu,
@@ -2072,8 +2067,6 @@ export function AppShell(): React.JSX.Element {
       threadToFile,
       workspaceFilterOpen,
       closeWorkspaceFilter,
-      videoViewer,
-      fileViewer,
       closeViewers,
       layout.pinnedDrawer,
     ],

@@ -155,15 +155,17 @@ export function AttachmentView({
     );
   }
   // The chip opens on a tap and downloads on the arrow beside it: one control, the same sheet as
-  // every other surface, without a second tap to reach the file (2026-09-26).
+  // every other surface, without a second tap to reach the file (2026-09-26). The whole chip is
+  // the button -- its padding and the gap around the arrow included: a label-only target gave a
+  // thumb a sixteen-point-wide slot between two controls, and a press that landed beside the
+  // text read as a dead chip (owner, 2026-12-16).
   return (
-    <View style={[styles.chip, onAccent && styles.chipOnAccent]}>
-      <Pressable
-        onPress={open}
-        accessibilityRole="button"
-        accessibilityLabel={`Open attachment ${name}`}>
-        <Text style={[styles.chipText, onAccent && styles.chipTextOnAccent]}>{label}</Text>
-      </Pressable>
+    <Pressable
+      onPress={open}
+      style={[styles.chip, onAccent && styles.chipOnAccent]}
+      accessibilityRole="button"
+      accessibilityLabel={`Open attachment ${name}`}>
+      <Text style={[styles.chipText, onAccent && styles.chipTextOnAccent]}>{label}</Text>
       {remote ? (
         <DownloadControl
           targets={[{ url: remote, filename: name }]}
@@ -171,7 +173,7 @@ export function AttachmentView({
           tone={onAccent ? 'light' : 'default'}
         />
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
