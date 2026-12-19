@@ -16,6 +16,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Animated, View } from 'react-native';
 import { VoiceRecorder } from '../VoiceRecorder';
 import { deviceBridge, deviceEvents, VOICE_STATUS_EVENT } from '../../core/nativeBridge';
+import { draftAttachmentsOf } from '../../core/drafts';
 
 const bridge = deviceBridge as jest.Mocked<typeof deviceBridge>;
 
@@ -103,15 +104,27 @@ function handlers(tree: ReactTestRenderer.ReactTestRenderer): Handlers {
   };
 }
 
+const THREAD = 'voice-gesture-thread';
+const VOICE = { threadId: THREAD, mediaBase: 'http://localhost', deviceInfo: null };
+
 let tree: ReactTestRenderer.ReactTestRenderer | null = null;
-let recorded: jest.Mock;
 let failed: jest.Mock;
 let active: jest.Mock;
+
+function staged() {
+  return draftAttachmentsOf(THREAD);
+}
 
 function mount(): ReactTestRenderer.ReactTestRenderer {
   ReactTestRenderer.act(() => {
     tree = ReactTestRenderer.create(
-      <VoiceRecorder onRecorded={recorded} onError={failed} onActiveChange={active} />,
+      <VoiceRecorder
+        threadId={VOICE.threadId}
+        mediaBase={VOICE.mediaBase}
+        deviceInfo={VOICE.deviceInfo}
+        onError={failed}
+        onActiveChange={active}
+      />,
     );
   });
   return tree!;
@@ -130,7 +143,6 @@ async function hold(): Promise<Handlers> {
 
 beforeEach(() => {
   jest.useFakeTimers();
-  recorded = jest.fn();
   failed = jest.fn();
   active = jest.fn();
   bridge.startRecording.mockReset().mockResolvedValue('recording');
@@ -173,7 +185,14 @@ describe('the responder node', () => {
     // reply: a take must survive all of them.
     await ReactTestRenderer.act(async () => {
       mounted.update(
-        <VoiceRecorder onRecorded={recorded} onError={failed} onActiveChange={active} hero />,
+        <VoiceRecorder
+          threadId={VOICE.threadId}
+          mediaBase={VOICE.mediaBase}
+          deviceInfo={VOICE.deviceInfo}
+          onError={failed}
+          onActiveChange={active}
+          hero
+        />,
       );
     });
 
@@ -184,7 +203,7 @@ describe('the responder node', () => {
     });
 
     expect(bridge.stopRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).toHaveBeenCalledWith(TAKE);
+    expect(staged()).toEqual([expect.objectContaining({ uri: TAKE.uri, audioAsVoice: true, durationMs: TAKE.durationMs })]);
   });
 });
 
@@ -202,7 +221,7 @@ describe('termination', () => {
 
     expect(bridge.stopRecording).not.toHaveBeenCalled();
     expect(bridge.cancelRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
     expect(failed).not.toHaveBeenCalled();
     expect(active).toHaveBeenLastCalledWith(false);
   });
@@ -217,7 +236,7 @@ describe('termination', () => {
 
     // The tap is dropped in silence: no take, no error line.
     expect(bridge.stopRecording).not.toHaveBeenCalled();
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
     expect(failed).not.toHaveBeenCalled();
   });
 
@@ -245,7 +264,7 @@ describe('release', () => {
     });
 
     expect(bridge.stopRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).toHaveBeenCalledWith(TAKE);
+    expect(staged()).toEqual([expect.objectContaining({ uri: TAKE.uri, audioAsVoice: true, durationMs: TAKE.durationMs })]);
     expect(failed).not.toHaveBeenCalled();
   });
 
@@ -277,7 +296,7 @@ describe('release', () => {
       pan.onResponderRelease(touch(300, 700));
     });
 
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
     expect(failed).not.toHaveBeenCalled();
     expect(active).toHaveBeenLastCalledWith(false);
   });
@@ -290,7 +309,7 @@ describe('release', () => {
     });
 
     expect(failed).toHaveBeenCalledWith('Recording failed.');
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
   });
 });
 
@@ -306,7 +325,7 @@ describe('sliding left', () => {
 
     expect(bridge.cancelRecording).toHaveBeenCalledTimes(1);
     expect(bridge.stopRecording).not.toHaveBeenCalled();
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
   });
 
   it('keeps the take when released short of the threshold', async () => {
@@ -319,7 +338,7 @@ describe('sliding left', () => {
     });
 
     expect(bridge.cancelRecording).not.toHaveBeenCalled();
-    expect(recorded).toHaveBeenCalledWith(TAKE);
+    expect(staged()).toEqual([expect.objectContaining({ uri: TAKE.uri, audioAsVoice: true, durationMs: TAKE.durationMs })]);
   });
 
   it('does not lock on a long left drag', async () => {
@@ -334,7 +353,7 @@ describe('sliding left', () => {
 
     // Still holding: the take is discarded by the termination rather than kept by a false lock.
     expect(bridge.stopRecording).not.toHaveBeenCalled();
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
   });
 });
 
@@ -349,7 +368,7 @@ describe('continuous gestures and start/stop races', () => {
       previous = { x, y: 700 };
     }
     expect(bridge.cancelRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
     await ReactTestRenderer.act(async () => pan.onResponderRelease(touch(200, 700)));
     expect(bridge.stopRecording).not.toHaveBeenCalled();
     expect(bridge.cancelRecording).toHaveBeenCalledTimes(1);
@@ -369,7 +388,7 @@ describe('continuous gestures and start/stop races', () => {
     expect(stop).toBeDefined();
     await ReactTestRenderer.act(async () => stop?.props.onPress());
     expect(bridge.stopRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).toHaveBeenCalledTimes(1);
+    expect(staged()).toHaveLength(1);
   });
 
   it('lets the locked trash button cancel without saving', async () => {
@@ -382,7 +401,7 @@ describe('continuous gestures and start/stop races', () => {
     expect(cancel).toBeDefined();
     await ReactTestRenderer.act(async () => cancel?.props.onPress());
     expect(bridge.cancelRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
   });
 
   it('silently discards a quick tap even when the encoder returns no recording', async () => {
@@ -392,7 +411,7 @@ describe('continuous gestures and start/stop races', () => {
     await ReactTestRenderer.act(async () => pan.onResponderGrant(touch(300, 700)));
     await ReactTestRenderer.act(async () => pan.onResponderRelease(touch(300, 700)));
     expect(bridge.stopRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
     expect(failed).not.toHaveBeenCalled();
   });
 
@@ -400,7 +419,7 @@ describe('continuous gestures and start/stop races', () => {
     bridge.stopRecording.mockResolvedValueOnce({ ...TAKE, durationMs: 180 });
     const pan = await hold();
     await ReactTestRenderer.act(async () => pan.onResponderRelease(touch(300, 700)));
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
     expect(failed).not.toHaveBeenCalled();
   });
 
@@ -418,7 +437,7 @@ describe('continuous gestures and start/stop races', () => {
     await ReactTestRenderer.act(async () => ready('recording'));
     expect(bridge.cancelRecording).toHaveBeenCalledTimes(1);
     expect(bridge.stopRecording).not.toHaveBeenCalled();
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
     expect(failed).not.toHaveBeenCalled();
     // The native start that was cancelled released the microphone, so the next press may begin.
     await ReactTestRenderer.act(async () => pan.onResponderGrant(touch(300, 700)));
@@ -450,7 +469,7 @@ describe('continuous gestures and start/stop races', () => {
       deviceEvents.emit(VOICE_STATUS_EVENT, { state: 'stopped', recording: TAKE });
       stopped(TAKE);
     });
-    expect(recorded).toHaveBeenCalledTimes(1);
+    expect(staged()).toHaveLength(1);
     expect(failed).not.toHaveBeenCalled();
   });
 
@@ -461,7 +480,7 @@ describe('continuous gestures and start/stop races', () => {
     });
     expect(active).toHaveBeenLastCalledWith(false);
     expect(failed).toHaveBeenCalledWith('Microphone interrupted.');
-    expect(recorded).not.toHaveBeenCalled();
+    expect(staged()).toHaveLength(0);
   });
 });
 

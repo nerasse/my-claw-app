@@ -40,8 +40,8 @@ import { uploadMedia, type OutgoingAttachment, type PendingAttachment } from '..
 import { mediaUrl } from '../core/mediaUrl';
 import { prefs } from '../core/prefs';
 import { announceDraftFile, clearDraft, discardDraft, draftAttachmentsOf, draftScope, draftTextOf, forgetDraftFile, markDraftUploaded, onRemoteDraft, queueDraftSync, saveDraft, stageDraftAttachment } from '../core/drafts';
-import type { VoiceRecording } from '../core/nativeBridge';
 import { voiceFilename } from '../core/voice';
+import { awaitVoiceUpload, forgetVoiceUpload, onVoiceNoteEvent, retryVoiceUpload, subscribeVoiceUploads, takeVoiceUpload, voiceUploadStatusOf, type VoiceUploadStatus } from '../core/voiceNotes';
 import { uuid, viewerFor, type ViewerKind } from '../core/utils';
 import type { FileKind } from '../core/fileKind';
 import { getCurrentLocation } from '../core/location';
@@ -420,6 +420,8 @@ export function ChatScreen({
   const [draft, setDraft] = useState(() => draftTextOf(threadId));
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const threadIdRef = useRef(threadId);
+  threadIdRef.current = threadId;
   const [atBottom, setAtBottom] = useState(true);
   const onAtNewest = useCallback((atNewest: boolean) => {
     setAtBottom(atNewest);
@@ -487,6 +489,36 @@ export function ChatScreen({
   useEffect(() => {
     saveDraft(threadId, draftRef.current, attachments);
   }, [attachments, threadId]);
+
+  /**
+   * A voice take that ends belongs to the conversation that started it, not necessarily the one
+   * on screen. Its staging/upload events arrive for the active thread only; a note staged in
+   * another conversation is already in that conversation's draft and appears when it is opened.
+   */
+  const [voiceUploads, setVoiceUploads] = useState<VoiceUploadStatus>(() => voiceUploadStatusOf(threadId));
+  useEffect(() => {
+    setVoiceUploads(voiceUploadStatusOf(threadId));
+    return subscribeVoiceUploads(changed => {
+      if (changed === threadIdRef.current) setVoiceUploads(voiceUploadStatusOf(changed));
+    });
+  }, [threadId]);
+  useEffect(
+    () =>
+      onVoiceNoteEvent(event => {
+        if (event.threadId !== threadIdRef.current) return;
+        if (event.type === 'staged') {
+          setUploadError(null);
+          setAttachments(current =>
+            current.some(item => item.id === event.attachment.id) ? current : [...current, event.attachment],
+          );
+        } else if (event.type === 'uploaded') {
+          setAttachments(current =>
+            current.map(item => (item.id === event.id ? { ...item, mediaId: event.mediaId } : item)),
+          );
+        }
+      }),
+    [],
+  );
 
   /** Every change, so the owner's other devices see it. Debounced and deduped by the store. */
   const changeDraft = useCallback(
@@ -776,35 +808,9 @@ export function ChatScreen({
       .catch(() => {});
   }, [addAssets]);
 
-  /**
-   * A finished take is staged, not sent. Releasing the mic is the end of the recording, not the
-   * decision to send it: the note waits in the composer like any attachment, so a caption or a
-   * second file can join it, and it leaves on the same send as everything else.
-   */
-  const stageVoiceNote = useCallback(
-    (recording: VoiceRecording) => {
-      const mimeType = recording.mimeType ?? 'audio/mp4';
-      const pending: PendingAttachment = {
-        id: `voice-${recording.uri}`,
-        uri: recording.uri,
-        filename: voiceFilename(new Date(), mimeType),
-        type: 'audio',
-        mimeType,
-        sizeBytes: recording.sizeBytes,
-        audioAsVoice: true,
-        durationMs: recording.durationMs,
-      };
-      setUploadError(null);
-      setAttachments(current => [...current, pending]);
-      startUpload(pending);
-    },
-    [startUpload],
-  );
-
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     let active = true;
-    deviceBridge.setRecordingContext(threadId);
     const restore = (): void => {
       deviceBridge.voiceDrafts().then(drafts => {
         if (!active) return;
@@ -829,7 +835,7 @@ export function ChatScreen({
     restore();
     const interrupted = deviceEvents.addListener('claw:voice:interrupted', restore);
     const resumed = AppState.addEventListener('change', state => { if (state === 'active') restore(); });
-    return () => { active = false; interrupted.remove(); resumed.remove(); deviceBridge.setRecordingContext(null); };
+    return () => { active = false; interrupted.remove(); resumed.remove(); };
   }, [threadId, mediaBase]);
 
   const submit = useCallback(() => {
@@ -882,9 +888,13 @@ export function ChatScreen({
           const refs: OutgoingAttachment[] = [];
           for (const attachment of attachments) {
             // The bytes are usually already there: staged uploads start at pick. Awaiting the one
-            // in flight is what keeps a send from pushing a second copy of the same file.
-            const staged =
-              attachment.mediaId ?? (await uploadsRef.current.get(attachment.id)?.catch(() => undefined));
+            // in flight is what keeps a send from pushing a second copy of the same file. A voice
+            // upload has its own pipeline, and its job may have started before this conversation
+            // was opened again.
+            const pendingUpload = attachment.audioAsVoice
+              ? await awaitVoiceUpload(attachment.id).catch(() => undefined)
+              : await uploadsRef.current.get(attachment.id)?.catch(() => undefined);
+            const staged = attachment.mediaId ?? pendingUpload;
             const id =
               staged ??
               (
@@ -905,6 +915,9 @@ export function ChatScreen({
             });
           }
           if (mediaBaseRef.current !== mediaBase) return;
+          for (const attachment of attachments) {
+            if (attachment.audioAsVoice) forgetVoiceUpload(threadId, attachment.id);
+          }
           setAttachments([]);
           setUploadProgress({});
           setUploadFailed({});
@@ -1028,6 +1041,7 @@ export function ChatScreen({
       // A held-mic take has a local uri; a chip synced from another window has none, and its
       // native draft belongs to the window that recorded it.
       if (Platform.OS === 'ios' && staged?.uri) deviceBridge.acknowledgeVoiceDraft(staged.uri, mediaBaseRef.current).catch(() => {});
+      const voiceUpload = threadId && staged?.audioAsVoice ? takeVoiceUpload(threadId, id) : undefined;
       const inFlight = uploadsRef.current.get(id);
       uploadsRef.current.delete(id);
       setAttachments(current => current.filter(item => item.id !== id));
@@ -1041,6 +1055,7 @@ export function ChatScreen({
         connection.send(encodeFileDelete(threadId, mediaId)).catch(() => {});
       };
       if (staged?.mediaId) drop(staged.mediaId);
+      else if (voiceUpload) voiceUpload.then(mediaId => { if (mediaId) drop(mediaId); }).catch(() => {});
       else if (inFlight) inFlight.then(drop).catch(() => {});
     },
     [threadId, mediaBase],
@@ -1052,12 +1067,17 @@ export function ChatScreen({
    * The chip stays either way -- a retry that fails again only says so again.
    */
   const retryAttachment = useCallback((attachment: PendingAttachment): void => {
+    if (attachment.audioAsVoice) {
+      setUploadError(null);
+      retryVoiceUpload(threadId, attachment, { mediaBase, deviceInfo });
+      return;
+    }
     if (uploadsRef.current.has(attachment.id)) return;
     setUploadError(null);
     setUploadFailed(current => without(current, attachment.id));
     setUploadProgress(current => ({ ...current, [attachment.id]: 0 }));
     startUpload(attachment);
-  }, [startUpload]);
+  }, [deviceInfo, mediaBase, startUpload, threadId]);
 
   /**
    * A staged chip opens what the conversation's files page would open: same viewers, same url.
@@ -1745,7 +1765,7 @@ export function ChatScreen({
               setComposerFocused(focused);
             }}
             onSend={submit}
-            onRecorded={stageVoiceNote}
+            voice={{ threadId, mediaBase, deviceInfo }}
             onRecordingError={setUploadError}
             hint={hint}
             commands={commands}
@@ -1756,7 +1776,7 @@ export function ChatScreen({
             onRemoveAttachment={removeAttachment}
           onOpenAttachment={openStaged}
           attachmentThumb={attachmentThumb}
-          uploadFailed={uploadFailed}
+          uploadFailed={{ ...uploadFailed, ...voiceUploads.failed }}
           onRetryAttachment={retryAttachment}
             onRemoveLocation={removeLocation}
             onPressLocation={openLocationSheet}
@@ -1764,7 +1784,7 @@ export function ChatScreen({
             onCommandEntered={onCommandEntered}
             uploading={uploading}
             uploadError={uploadError}
-            uploadProgress={uploadProgress}
+            uploadProgress={{ ...uploadProgress, ...voiceUploads.progress }}
             streaming={streaming}
             onStop={onStop}
             stopping={stopping}
@@ -1880,7 +1900,7 @@ export function ChatScreen({
             setComposerFocused(focused);
           }}
           onSend={submit}
-          onRecorded={stageVoiceNote}
+          voice={{ threadId, mediaBase, deviceInfo }}
           onRecordingError={setUploadError}
           hint={hint}
           commands={commands}
@@ -1891,14 +1911,14 @@ export function ChatScreen({
           onRemoveAttachment={removeAttachment}
           onOpenAttachment={openStaged}
           attachmentThumb={attachmentThumb}
-          uploadFailed={uploadFailed}
+          uploadFailed={{ ...uploadFailed, ...voiceUploads.failed }}
           onRetryAttachment={retryAttachment}
           onRemoveLocation={removeLocation}
           onPressLocation={openLocationSheet}
           locationBusy={locationBusy}
           onCommandEntered={onCommandEntered}
           uploading={uploading}
-          uploadProgress={uploadProgress}
+          uploadProgress={{ ...uploadProgress, ...voiceUploads.progress }}
           uploadError={uploadError}
           streaming={streaming}
           onStop={onStop}

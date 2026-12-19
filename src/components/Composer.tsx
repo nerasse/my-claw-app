@@ -18,11 +18,12 @@ import { editorIntent } from '../core/editorKeys';
 import { keyField } from '../core/keyNav';
 import { useLayout } from '../core/layout';
 import { autoGrow } from '../core/webProps';
-import type { VoiceRecording } from '../core/nativeBridge';
+import type { DeviceInfo } from '../core/device';
 import type { LocationData } from '../core/protocol';
 import { StagedVoiceList } from './StagedVoiceList';
 import { VoiceRecorder } from './VoiceRecorder';
 import { micSupported } from '../core/platform';
+import { useVoiceCaptureActive } from './useVoiceCapture';
 import type { PendingAttachment } from '../core/upload';
 import { formatBytes } from '../core/utils';
 import { font, lineHeightFor, radius, space, useTheme, useThemedStyles, type Palette } from '../theme';
@@ -34,6 +35,13 @@ const TYPE_WORD: Record<PendingAttachment['type'], string> = {
   video: 'VID',
   file: 'FILE',
 };
+
+/** The conversation a voice take belongs to, and how to upload it. */
+export interface ComposerVoice {
+  threadId: string;
+  mediaBase: string;
+  deviceInfo: DeviceInfo | null;
+}
 
 export function Composer({
   value,
@@ -60,7 +68,7 @@ export function Composer({
   uploading,
   uploadError,
   uploadProgress,
-  onRecorded,
+  voice,
   onRecordingError,
   streaming,
   onStop,
@@ -117,8 +125,8 @@ export function Composer({
   uploadError?: string | null;
   /** Percent of each staged file already on the server, keyed by attachment id. */
   uploadProgress?: Record<string, number>;
-  /** A finished voice note. Absent means the composer offers no microphone at all. */
-  onRecorded?: (recording: VoiceRecording) => void;
+  /** Where a voice take belongs. Absent means the composer offers no microphone at all. */
+  voice?: ComposerVoice;
   onRecordingError?: (message: string) => void;
   /** A run is answering in the conversation: the empty composer offers Stop instead of Send. */
   streaming?: boolean;
@@ -155,7 +163,7 @@ export function Composer({
   // An upload in flight already holds the staged files: a second tap would upload them again
   // and send a second, empty message beside the first.
   const nothingToSend = (empty && staged === 0) || uploading === true;
-  const [recording, setRecording] = useState(false);
+  const recording = useVoiceCaptureActive(voice?.threadId);
   /**
    * Where the caret sits, for the history arrows only.
    *
@@ -184,7 +192,7 @@ export function Composer({
    */
   // A browser on a plain-HTTP origin has no microphone at all: no button rather than a button
   // that fails at the moment it is held.
-  const micVisible = onRecorded !== undefined && empty && micSupported;
+  const micVisible = voice !== undefined && empty && micSupported;
   /**
    * Mid-run the corner belongs to whatever is composed. A message sent while the agent is
    * answering is injected into that same turn (the server's mailbox, docs/injection.md), so a
@@ -507,9 +515,10 @@ export function Composer({
         {micVisible ? (
           <VoiceRecorder
             hero={hero}
-            onRecorded={onRecorded}
+            threadId={voice.threadId}
+            mediaBase={voice.mediaBase}
+            deviceInfo={voice.deviceInfo}
             onError={onRecordingError ?? (() => {})}
-            onActiveChange={setRecording}
           />
         ) : null}
         {sendVisible ? (

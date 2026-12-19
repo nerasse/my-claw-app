@@ -11,8 +11,8 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { Composer } from '../Composer';
-import { VoiceRecorder } from '../VoiceRecorder';
 import { autoGrow } from '../../core/webProps';
+import { beginVoiceCapture, cancelVoiceCapture } from '../../core/voiceCapture';
 
 jest.mock('../../core/webProps', () => ({
   ...jest.requireActual('../../core/webProps'),
@@ -25,7 +25,13 @@ function render(props: { questionPending?: boolean } = {}): ReactTestRenderer.Re
   let tree!: ReactTestRenderer.ReactTestRenderer;
   ReactTestRenderer.act(() => {
     tree = ReactTestRenderer.create(
-      <Composer value="" onChange={() => {}} onSend={() => {}} onRecorded={() => {}} {...props} />,
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        voice={{ threadId: 'voice-thread', mediaBase: 'http://localhost', deviceInfo: null }}
+        {...props}
+      />,
     );
   });
   return tree;
@@ -74,18 +80,21 @@ test('a new placeholder measures the field again', () => {
   expect(grown).toHaveBeenCalledTimes(1);
 });
 
-test('recording keeps the same field and geometry instead of moving the microphone', () => {
+test('recording keeps the same field and geometry instead of moving the microphone', async () => {
   tree = render();
   laidOut(tree, 130);
   grown.mockClear();
 
   const field = tree.root.findByType(TextInput);
-  const recorder = tree.root.findAllByType(VoiceRecorder).at(0)!;
-  ReactTestRenderer.act(() => recorder.props.onActiveChange(true));
+  await ReactTestRenderer.act(async () => {
+    beginVoiceCapture('voice-thread', { mediaBase: 'http://localhost', deviceInfo: null });
+  });
   expect(tree.root.findByType(TextInput) === field).toBe(true);
   expect(field.props.editable).toBe(false);
 
-  ReactTestRenderer.act(() => recorder.props.onActiveChange(false));
+  await ReactTestRenderer.act(async () => {
+    cancelVoiceCapture('voice-thread');
+  });
   laidOut(tree, 130);
 
   expect(grown).not.toHaveBeenCalled();

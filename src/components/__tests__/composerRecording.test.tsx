@@ -12,6 +12,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Composer } from '../Composer';
 import { deviceBridge } from '../../core/nativeBridge';
+import { draftAttachmentsOf } from '../../core/drafts';
 
 const bridge = deviceBridge as jest.Mocked<typeof deviceBridge>;
 const TAKE = { uri: 'file:///cache/voice.m4a', durationMs: 3400, sizeBytes: 13600, mimeType: 'audio/mp4' };
@@ -57,8 +58,10 @@ function responderNode(tree: ReactTestRenderer.ReactTestRenderer): ReactTestRend
   return hosts[0]!;
 }
 
+const THREAD = 'composer-voice-thread';
+const VOICE = { threadId: THREAD, mediaBase: 'http://localhost', deviceInfo: null };
+
 let tree: ReactTestRenderer.ReactTestRenderer | null = null;
-let recorded: jest.Mock;
 let failed: jest.Mock;
 
 function mount(): ReactTestRenderer.ReactTestRenderer {
@@ -68,7 +71,7 @@ function mount(): ReactTestRenderer.ReactTestRenderer {
         value=""
         onChange={() => {}}
         onSend={() => {}}
-        onRecorded={recorded}
+        voice={VOICE}
         onRecordingError={failed}
       />,
     );
@@ -78,7 +81,6 @@ function mount(): ReactTestRenderer.ReactTestRenderer {
 
 beforeEach(() => {
   jest.useFakeTimers();
-  recorded = jest.fn();
   failed = jest.fn();
   bridge.startRecording.mockResolvedValue('recording');
   bridge.stopRecording.mockResolvedValue(TAKE);
@@ -112,14 +114,16 @@ describe('a take inside the composer', () => {
     });
 
     expect(bridge.stopRecording).toHaveBeenCalledTimes(1);
-    expect(recorded).toHaveBeenCalledWith(TAKE);
+    expect(draftAttachmentsOf(THREAD)).toEqual([
+      expect.objectContaining({ uri: TAKE.uri, audioAsVoice: true, durationMs: TAKE.durationMs }),
+    ]);
     expect(failed).not.toHaveBeenCalled();
   });
 
   it('is not mounted at all once there is text to send instead', () => {
     ReactTestRenderer.act(() => {
       tree = ReactTestRenderer.create(
-        <Composer value="hello" onChange={() => {}} onSend={() => {}} onRecorded={recorded} />,
+        <Composer value="hello" onChange={() => {}} onSend={() => {}} voice={VOICE} />,
       );
     });
     // A written message and a microphone compete for the same corner: the text wins it.

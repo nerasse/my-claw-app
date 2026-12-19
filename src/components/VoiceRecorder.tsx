@@ -1,22 +1,25 @@
 import { ChevronIcon, MicIcon, StopIcon, TrashIcon } from './icons';
 import React, { useRef } from 'react';
 import { ActivityIndicator, Animated, Pressable, Text, View } from 'react-native';
-import type { VoiceRecording } from '../core/nativeBridge';
+import type { DeviceInfo } from '../core/device';
 import { useRecordingGesture } from '../core/recordingGesture';
 import { formatDuration } from '../core/voice';
 import { useThemedStyles, type Palette, font, radius, space } from '../theme';
 import { useVoiceCapture } from './useVoiceCapture';
 
 interface Props {
-  onRecorded: (recording: VoiceRecording) => void;
+  /** The conversation this microphone belongs to: its take stays there across a session switch. */
+  threadId: string;
+  mediaBase: string;
+  deviceInfo: DeviceInfo | null;
   onError: (message: string) => void;
   onActiveChange?: (active: boolean) => void;
   hero?: boolean;
 }
 
-export function VoiceRecorder({ hero, ...callbacks }: Props) {
+export function VoiceRecorder({ hero, threadId, mediaBase, deviceInfo, onError, onActiveChange }: Props) {
   const styles = useThemedStyles(createStyles);
-  const capture = useVoiceCapture(callbacks);
+  const capture = useVoiceCapture({ threadId, mediaBase, deviceInfo, onError, onActiveChange });
   const drag = useRef(new Animated.ValueXY()).current;
   const active = capture.phase !== 'idle';
   const locked = capture.phase === 'locked';
@@ -72,7 +75,16 @@ export function VoiceRecorder({ hero, ...callbacks }: Props) {
         hitSlop={8}
         style={[styles.target, hero && styles.targetHero, gesture.style]}
         accessibilityRole="button"
-        accessibilityLabel={locked ? 'Recording, hands free' : active ? 'Recording, release to keep' : 'Record voice message'}
+        accessibilityLabel={
+          capture.busyElsewhere
+            ? 'Recording in another conversation'
+            : locked
+              ? 'Recording, hands free'
+              : active
+                ? 'Recording, release to keep'
+                : 'Record voice message'
+        }
+        accessibilityState={capture.busyElsewhere ? { disabled: true } : undefined}
         accessibilityHint="Hold to record, slide left to delete, slide up to keep your hands free">
         <Animated.View
           pointerEvents="none"
@@ -81,6 +93,7 @@ export function VoiceRecorder({ hero, ...callbacks }: Props) {
             active && styles.live,
             hero && styles.targetHero,
             (locked || busy) && styles.hidden,
+            capture.busyElsewhere && styles.away,
             { transform: active ? drag.getTranslateTransform() : [] },
           ]}>
           <MicIcon size={hero ? 20 : 17} color={active ? styles.onFill.color : styles.muted.color} />
@@ -115,6 +128,7 @@ const createStyles = (palette: Palette) => ({
   visual: { width: 30, height: 30, borderRadius: radius.pill, alignItems: 'center' as const, justifyContent: 'center' as const },
   live: { backgroundColor: palette.accent },
   hidden: { opacity: 0 },
+  away: { opacity: 0.35 },
   overlay: { position: 'absolute' as const, top: 0, bottom: 0, left: 0, right: 0 },
   lockHint: { position: 'absolute' as const, bottom: 36, alignSelf: 'center' as const },
   hint: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 2 },

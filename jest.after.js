@@ -6,10 +6,14 @@
  * which is how a staged voice note from one test made the microphone disappear in the next.
  */
 const { clearAllDrafts } = require('./src/core/drafts');
+const { clearVoiceCapture } = require('./src/core/voiceCapture');
+const { clearAllVoiceNotes } = require('./src/core/voiceNotes');
 const { act } = require('react-test-renderer');
 
 beforeEach(() => {
   clearAllDrafts();
+  clearAllVoiceNotes();
+  clearVoiceCapture();
   // The stores that outlive a render tree: one test's open page or dragged column would
   // otherwise be the next one's starting state.
   require('./src/core/rightPane').rightPane.reset();
