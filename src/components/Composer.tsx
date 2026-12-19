@@ -19,6 +19,7 @@ import { keyField } from '../core/keyNav';
 import { useLayout } from '../core/layout';
 import { autoGrow } from '../core/webProps';
 import { mediaUrl } from '../core/mediaUrl';
+import type { DownloadTarget } from '../core/download';
 import type { DeviceInfo } from '../core/device';
 import type { LocationData } from '../core/protocol';
 import { StagedVoiceList } from './StagedVoiceList';
@@ -213,6 +214,13 @@ export function Composer({
     if (!attachment.mediaId || !voice) return undefined;
     return mediaUrl(voice.mediaBase, voice.deviceInfo, attachment.mediaId) || undefined;
   };
+  // The arrow a sent voice note carries, while the take is still waiting in the composer: once
+  // its upload landed the server copy is saved the same way (owner, 2026-12-19).
+  const recordingDownload = (attachment: PendingAttachment): DownloadTarget | undefined => {
+    if (!attachment.mediaId || !voice) return undefined;
+    const url = mediaUrl(voice.mediaBase, voice.deviceInfo, attachment.mediaId);
+    return url ? { url, filename: attachment.filename } : undefined;
+  };
 
   const query = commandQuery(value);
   const menu = query !== null && commands ? filterCommands(query, commands) : null;
@@ -372,6 +380,7 @@ export function Composer({
         <StagedVoiceList
           attachments={recordings}
           uriFor={recordingUri}
+          downloadFor={recordingDownload}
           onRemove={onRemoveAttachment}
           failed={uploadFailed}
           progress={uploadProgress}

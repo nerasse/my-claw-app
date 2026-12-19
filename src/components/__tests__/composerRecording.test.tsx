@@ -14,6 +14,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Composer } from '../Composer';
 import { deviceBridge } from '../../core/nativeBridge';
 import { draftAttachmentsOf } from '../../core/drafts';
+import { overlayStore } from '../../core/overlay';
 
 const bridge = deviceBridge as jest.Mocked<typeof deviceBridge>;
 const TAKE = { uri: 'file:///cache/voice.m4a', durationMs: 3400, sizeBytes: 13600, mimeType: 'audio/mp4' };
@@ -91,6 +92,7 @@ beforeEach(() => {
 afterEach(() => {
   if (tree) ReactTestRenderer.act(() => tree?.unmount());
   tree = null;
+  overlayStore.reset();
   jest.clearAllTimers();
   jest.useRealTimers();
   jest.clearAllMocks();
@@ -167,5 +169,54 @@ describe('a take inside the composer', () => {
     });
     // The chip has no local uri: its bytes are the server's, reached by media id with the ticket.
     expect(play).toHaveBeenCalledWith('http://localhost/media/media-1?ticket=t-1', 1);
+  });
+
+  it('offers the server copy to save on a staged voice note too', async () => {
+    const chip = {
+      id: 'voice-server',
+      mediaId: 'media-1',
+      filename: 'voice.m4a',
+      type: 'audio' as const,
+      mimeType: 'audio/mp4',
+      audioAsVoice: true,
+      durationMs: 3400,
+    };
+    const download = jest.spyOn(bridge, 'downloadFile').mockResolvedValue({ path: '/Downloads/voice.m4a' });
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <Composer
+            value=""
+            onChange={() => {}}
+            onSend={() => {}}
+            attachments={[chip]}
+            voice={{ ...VOICE, deviceInfo: { deviceId: 'dev', token: 'tok', ticket: 't-1' } }}
+          />
+        </GestureHandlerRootView>,
+      );
+    });
+    const button = tree!.root.find(
+      n => n.props.accessibilityLabel === 'Download' && typeof n.props.onPress === 'function',
+    );
+    ReactTestRenderer.act(() => {
+      button.props.onPress();
+    });
+    const option = overlayStore
+      .getState()
+      .menu?.options.find(entry => 'label' in entry && entry.label === 'Save to Downloads') as
+      | { onPress: () => void }
+      | undefined;
+    expect(option).toBeDefined();
+    overlayStore.close();
+    await ReactTestRenderer.act(async () => {
+      option!.onPress();
+    });
+    expect(download).toHaveBeenCalledWith(
+      'http://localhost/media/media-1?ticket=t-1',
+      'voice.m4a',
+      false,
+      expect.any(String),
+    );
+    download.mockRestore();
   });
 });

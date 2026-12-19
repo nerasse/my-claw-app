@@ -150,7 +150,9 @@ export function AttachmentView({
   if (!open) {
     return (
       <View style={[styles.chip, onAccent && styles.chipOnAccent, att.deleted ? styles.chipGone : null]}>
-        <Text style={[styles.chipText, onAccent && styles.chipTextOnAccent]}>{label}</Text>
+        <Text style={[styles.chipText, onAccent && styles.chipTextOnAccent]} numberOfLines={1}>
+          {label}
+        </Text>
       </View>
     );
   }
@@ -165,7 +167,7 @@ export function AttachmentView({
       style={[styles.chip, onAccent && styles.chipOnAccent]}
       accessibilityRole="button"
       accessibilityLabel={`Open attachment ${name}`}>
-      <Text style={[styles.chipText, onAccent && styles.chipTextOnAccent]}>{label}</Text>
+      <Text style={[styles.chipText, onAccent && styles.chipTextOnAccent]} numberOfLines={1}>{label}</Text>
       {remote ? (
         <DownloadControl
           targets={[{ url: remote, filename: name }]}
@@ -208,6 +210,10 @@ const createStyles = (palette: Palette, _dark: boolean, scale: number) => ({
   captionOnAccent: { color: palette.textMuted },
   chip: {
     alignSelf: 'flex-start' as const,
+    // The longest filename must stay inside the bubble it belongs to: without a ceiling the
+    // row grew past the bubble's 88% and ran off the right edge of the phone (owner,
+    // 2026-12-19). The label yields to the download arrow and truncates instead.
+    maxWidth: '100%' as const,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.xs,
@@ -220,6 +226,11 @@ const createStyles = (palette: Palette, _dark: boolean, scale: number) => ({
   },
   chipGone: { opacity: 0.6 },
   chipOnAccent: { backgroundColor: palette.surfaceRaised },
-  chipText: { fontSize: scaleFont(font.body, scale), fontWeight: '500' as const, color: palette.text },
+  chipText: {
+    flexShrink: 1,
+    fontSize: scaleFont(font.body, scale),
+    fontWeight: '500' as const,
+    color: palette.text,
+  },
   chipTextOnAccent: { color: palette.bubbleUserText },
 });

@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { VoicePlayer } from './VoicePlayer';
 import type { PendingAttachment } from '../core/upload';
+import type { DownloadTarget } from '../core/download';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 
 /**
@@ -22,6 +23,7 @@ const MAX_HEIGHT = 124;
 export function StagedVoiceList({
   attachments,
   uriFor,
+  downloadFor,
   onRemove,
   failed,
   progress,
@@ -34,6 +36,8 @@ export function StagedVoiceList({
    * player alive there too instead of a bubble whose play button does nothing (2026-12-19).
    */
   uriFor: (attachment: PendingAttachment) => string | undefined;
+  /** The server copy to save, once the take has reached it: the same arrow a sent note carries. */
+  downloadFor?: (attachment: PendingAttachment) => DownloadTarget | undefined;
   onRemove?: (id: string) => void;
   /** Recordings whose bytes never reached the server, keyed by chip id. */
   failed?: Record<string, true>;
@@ -60,6 +64,7 @@ export function StagedVoiceList({
               id={attachment.id}
               uri={uriFor(attachment)}
               durationMs={attachment.durationMs}
+              download={downloadFor?.(attachment)}
               trailing={
                 onRemove ? (
                   <Pressable

@@ -602,8 +602,8 @@ test('a staged take can be listened to and scrubbed before it is sent', async ()
     ]);
   });
   expect(bridge.seekPlayback).toHaveBeenLastCalledWith(1700);
-  // A take still on the device has no server copy to save.
-  expect(labelsOf(tree)).not.toContain('Download');
+  // Once the upload landed, the take keeps the download arrow a sent note has (owner, 2026-12-19).
+  await waitFor(() => labelsOf(tree).includes('Download'));
 
   // Nothing has been sent by reviewing it.
   expect(chatSends()).toHaveLength(0);

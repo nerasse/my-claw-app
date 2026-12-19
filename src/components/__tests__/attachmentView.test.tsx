@@ -144,6 +144,22 @@ describe('AttachmentView with a cookie session', () => {
     const tree = await render({ id: 'abc', type: 'image', filename: 'shot.png' }, null);
     expect(imageUris(tree)).toEqual([]);
   });
+
+  it('keeps the longest filename inside its bubble, ending in an ellipsis', async () => {
+    // A sent file grew the chip past the bubble's 88% and ran off the right edge of the phone
+    // (owner, 2026-12-19): the chip is capped at the bubble's width and the label yields.
+    const name = 'Votre attestation de tiers payant 2026.pdf';
+    const tree = await render({ id: 'doc', type: 'file', filename: name }, { deviceId: '', token: '' });
+    const chip = tree.root.find(
+      node => node.props.accessibilityLabel === `Open attachment ${name}` && typeof node.props.onPress === 'function',
+    );
+    const chipStyle = StyleSheet.flatten(chip.props.style) as { maxWidth?: unknown };
+    expect(chipStyle.maxWidth).toBe('100%');
+    const label = tree.root.find(node => node.props.children === name);
+    expect(label.props.numberOfLines).toBe(1);
+    const labelStyle = StyleSheet.flatten(label.props.style) as { flexShrink?: unknown };
+    expect(labelStyle.flexShrink).toBe(1);
+  });
 });
 
 /**
