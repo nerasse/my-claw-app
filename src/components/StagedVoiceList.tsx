@@ -21,12 +21,19 @@ const MAX_HEIGHT = 124;
  */
 export function StagedVoiceList({
   attachments,
+  uriFor,
   onRemove,
   failed,
   progress,
   onRetry,
 }: {
   attachments: PendingAttachment[];
+  /**
+   * Where the chip's bytes are. A take made here has a local copy; one synced from another window
+   * or restored from the server draft only has the media id, and resolving it is what keeps the
+   * player alive there too instead of a bubble whose play button does nothing (2026-12-19).
+   */
+  uriFor: (attachment: PendingAttachment) => string | undefined;
   onRemove?: (id: string) => void;
   /** Recordings whose bytes never reached the server, keyed by chip id. */
   failed?: Record<string, true>;
@@ -51,7 +58,7 @@ export function StagedVoiceList({
           <View key={attachment.id} style={styles.row}>
             <VoicePlayer
               id={attachment.id}
-              uri={attachment.uri}
+              uri={uriFor(attachment)}
               durationMs={attachment.durationMs}
               trailing={
                 onRemove ? (

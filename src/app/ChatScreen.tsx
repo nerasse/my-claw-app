@@ -39,7 +39,7 @@ import { encodeCommandsList, encodeFileDelete, type AttachmentMeta, type Locatio
 import { uploadMedia, type OutgoingAttachment, type PendingAttachment } from '../core/upload';
 import { mediaUrl } from '../core/mediaUrl';
 import { prefs } from '../core/prefs';
-import { announceDraftFile, clearDraft, discardDraft, draftAttachmentsOf, draftScope, draftTextOf, forgetDraftFile, markDraftUploaded, onRemoteDraft, queueDraftSync, saveDraft, stageDraftAttachment } from '../core/drafts';
+import { announceDraftFile, clearDraft, discardDraft, draftAttachmentsOf, draftScope, draftTextOf, forgetDraftFile, markDraftUploaded, onRemoteDraft, queueDraftSync, rememberSentDraftFiles, saveDraft, stageDraftAttachment } from '../core/drafts';
 import { voiceFilename } from '../core/voice';
 import { awaitVoiceUpload, forgetVoiceUpload, onVoiceNoteEvent, retryVoiceUpload, subscribeVoiceUploads, takeVoiceUpload, voiceUploadStatusOf, type VoiceUploadStatus } from '../core/voiceNotes';
 import { uuid, viewerFor, type ViewerKind } from '../core/utils';
@@ -915,6 +915,10 @@ export function ChatScreen({
             });
           }
           if (mediaBaseRef.current !== mediaBase) return;
+          // The server drops these from the draft when it accepts the message; remembering them
+          // here keeps a `draft.files.changed` read before that send, or an upload announced a
+          // beat late, from staging a ghost chip back in this composer (2026-12-19).
+          rememberSentDraftFiles(threadId, refs.map(ref => ref.id));
           for (const attachment of attachments) {
             if (attachment.audioAsVoice) forgetVoiceUpload(threadId, attachment.id);
           }

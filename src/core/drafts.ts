@@ -41,6 +41,12 @@ const listeners = new Set<Listener>();
 /** What the server was last told, per thread: re-sending it would be a frame carrying no news. */
 const synced = new Map<string, string>();
 const pending = new Map<string, string>();
+/**
+ * Ids a message carried, per thread, for a while: an upload announced a beat late or a server
+ * list that was read before the send must never stage the file back in the composer.
+ */
+const sentFiles = new Map<string, Map<string, number>>();
+const SENT_FILE_TTL_MS = 10 * 60 * 1000;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let scope = '';
 
@@ -172,6 +178,25 @@ export function applyServerDraft(threadId: string, text: string): void {
   applyRemoteDraft(threadId, text);
 }
 
+export function rememberSentDraftFiles(threadId: string, ids: readonly string[]): void {
+  if (!threadId || ids.length === 0) return;
+  const now = Date.now();
+  const sent = sentFiles.get(threadId) ?? new Map<string, number>();
+  for (const id of ids) if (id) sent.set(id, now);
+  sentFiles.set(threadId, sent);
+}
+
+function wasSentDraftFile(threadId: string, id: string): boolean {
+  const sent = sentFiles.get(threadId);
+  const ts = sent?.get(id);
+  if (ts === undefined) return false;
+  if (Date.now() - ts > SENT_FILE_TTL_MS) {
+    sent!.delete(id);
+    return false;
+  }
+  return true;
+}
+
 /** A chip built from the server's own copy: no local uri, and the server's thumb draws it. */
 function chipOf(file: PendingFileFrame): PendingAttachment {
   return {
@@ -197,11 +222,15 @@ function chipOf(file: PendingFileFrame): PendingAttachment {
 export function applyServerFiles(threadId: string, files: PendingFileFrame[], mode: 'merge' | 'replace'): void {
   if (!threadId) return;
   const current = drafts.get(threadId)?.attachments ?? [];
+  const incoming = files.filter(file => !wasSentDraftFile(threadId, file.id));
   const known = new Set(current.map((chip) => chip.mediaId).filter((id): id is string => Boolean(id)));
   const next = mode === 'merge'
-    ? [...current, ...files.filter((file) => !known.has(file.id)).map(chipOf)]
+    ? [
+        ...current.filter(chip => !chip.mediaId || !wasSentDraftFile(threadId, chip.mediaId)),
+        ...incoming.filter((file) => !known.has(file.id)).map(chipOf),
+      ]
     : [
-        ...files.map((file) => current.find((chip) => chip.mediaId === file.id) ?? chipOf(file)),
+        ...incoming.map((file) => current.find((chip) => chip.mediaId === file.id) ?? chipOf(file)),
         ...current.filter((chip) => !chip.mediaId),
       ];
   const text = drafts.get(threadId)?.text ?? '';
@@ -268,6 +297,7 @@ export function clearAllDrafts(): void {
   drafts.clear();
   synced.clear();
   pending.clear();
+  sentFiles.clear();
   if (timer) clearTimeout(timer);
   timer = undefined;
 }

@@ -18,6 +18,7 @@ import { editorIntent } from '../core/editorKeys';
 import { keyField } from '../core/keyNav';
 import { useLayout } from '../core/layout';
 import { autoGrow } from '../core/webProps';
+import { mediaUrl } from '../core/mediaUrl';
 import type { DeviceInfo } from '../core/device';
 import type { LocationData } from '../core/protocol';
 import { StagedVoiceList } from './StagedVoiceList';
@@ -205,6 +206,13 @@ export function Composer({
   const sendVisible = !stopVisible && (!micVisible || staged > 0);
   const recordings = attachments?.filter(item => item.audioAsVoice) ?? [];
   const files = attachments?.filter(item => !item.audioAsVoice) ?? [];
+  // A chip synced from the server (another window, or a recovered draft) has no local copy: its
+  // bytes are the server's, served by media id, and the same player reads them from there.
+  const recordingUri = (attachment: PendingAttachment): string | undefined => {
+    if (attachment.uri) return attachment.uri;
+    if (!attachment.mediaId || !voice) return undefined;
+    return mediaUrl(voice.mediaBase, voice.deviceInfo, attachment.mediaId) || undefined;
+  };
 
   const query = commandQuery(value);
   const menu = query !== null && commands ? filterCommands(query, commands) : null;
@@ -363,6 +371,7 @@ export function Composer({
       {recordings.length > 0 ? (
         <StagedVoiceList
           attachments={recordings}
+          uriFor={recordingUri}
           onRemove={onRemoveAttachment}
           failed={uploadFailed}
           progress={uploadProgress}

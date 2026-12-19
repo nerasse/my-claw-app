@@ -12,6 +12,7 @@ import {
   setDraftScope,
   onRemoteDraft,
   markDraftUploaded,
+  rememberSentDraftFiles,
   stageDraftAttachment,
   queueDraftSync,
   saveDraft,
@@ -237,6 +238,24 @@ describe('files in a draft', () => {
     // setHasDraft is called by the store itself; the map is what the badge reads through it.
     expect(draftAttachmentsOf(THREAD)).toHaveLength(1);
     expect(draftTextOf(THREAD)).toBe('');
+  });
+
+  test('a file a message carried is not staged back by a late server list', () => {
+    // The upload was announced a beat after the send, or the list was read before it: the id
+    // crossed the message, and no composer may draw its chip again (owner, 2026-12-19).
+    rememberSentDraftFiles(THREAD, [FILE.id]);
+    applyServerFiles(THREAD, [FILE], 'replace');
+    expect(draftAttachmentsOf(THREAD)).toEqual([]);
+    // The same list naming another file still arrives: only the sent id is refused.
+    applyServerFiles(THREAD, [{ ...FILE, id: 'media-2' }], 'replace');
+    expect(draftAttachmentsOf(THREAD).map(chip => chip.id)).toEqual(['media-2']);
+  });
+
+  test('a page merging a sent file drops the ghost chip it still held', () => {
+    applyServerFiles(THREAD, [FILE], 'replace');
+    rememberSentDraftFiles(THREAD, [FILE.id]);
+    applyServerFiles(THREAD, [FILE], 'merge');
+    expect(draftAttachmentsOf(THREAD)).toEqual([]);
   });
 });
 

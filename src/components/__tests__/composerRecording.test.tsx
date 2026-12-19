@@ -10,6 +10,7 @@
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Composer } from '../Composer';
 import { deviceBridge } from '../../core/nativeBridge';
 import { draftAttachmentsOf } from '../../core/drafts';
@@ -132,5 +133,39 @@ describe('a take inside the composer', () => {
         n => typeof n.props.accessibilityHint === 'string' && n.props.accessibilityHint.includes('slide left to delete'),
       ),
     ).toHaveLength(0);
+  });
+
+  it('plays a voice chip that only has the server copy', async () => {
+    const chip = {
+      id: 'voice-server',
+      mediaId: 'media-1',
+      filename: 'voice.m4a',
+      type: 'audio' as const,
+      mimeType: 'audio/mp4',
+      audioAsVoice: true,
+      durationMs: 3400,
+    };
+    const play = jest.spyOn(bridge, 'playAudio').mockResolvedValue(undefined);
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <Composer
+            value=""
+            onChange={() => {}}
+            onSend={() => {}}
+            attachments={[chip]}
+            voice={{ ...VOICE, deviceInfo: { deviceId: 'dev', token: 'tok', ticket: 't-1' } }}
+          />
+        </GestureHandlerRootView>,
+      );
+    });
+    const button = tree!.root.find(
+      n => n.props.accessibilityLabel === 'Play voice message' && typeof n.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      button.props.onPress();
+    });
+    // The chip has no local uri: its bytes are the server's, reached by media id with the ticket.
+    expect(play).toHaveBeenCalledWith('http://localhost/media/media-1?ticket=t-1', 1);
   });
 });

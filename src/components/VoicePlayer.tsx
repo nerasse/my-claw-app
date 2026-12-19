@@ -56,7 +56,7 @@ export function VoicePlayer({
   const progress = scrub ?? (total > 0 ? Math.min(1, position / total) : 0);
 
   const toggle = useCallback(() => {
-    // A staged chip synced from another window has no bytes here: nothing to play yet.
+    // Neither a local file nor a server copy: nothing to play yet.
     if (!uri) return;
     voicePlayback.toggle(uri, durationMs ?? 0).catch(() => {});
   }, [durationMs, uri]);
