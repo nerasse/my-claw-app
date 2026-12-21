@@ -36,12 +36,12 @@ import { keyboardResumeMismatch, onKeyboardResume, RESUME_CHECKS_MS } from '../c
 import { deviceBridge, deviceEvents } from '../core/nativeBridge';
 import { useCommands } from '../core/commands';
 import { encodeCommandsList, encodeFileDelete, type AttachmentMeta, type LocationData, type LocationInput, type SpawnStatus, type SubAgentEntry } from '../core/protocol';
-import { uploadMedia, type OutgoingAttachment, type PendingAttachment } from '../core/upload';
+import type { OutgoingAttachment, PendingAttachment } from '../core/upload';
 import { mediaUrl } from '../core/mediaUrl';
 import { prefs } from '../core/prefs';
-import { announceDraftFile, clearDraft, discardDraft, draftAttachmentsOf, draftScope, draftTextOf, forgetDraftFile, markDraftUploaded, onRemoteDraft, queueDraftSync, rememberSentDraftFiles, saveDraft, stageDraftAttachment } from '../core/drafts';
+import { clearDraftText, discardDraft, draftAttachmentsOf, draftTextOf, forgetDraftFile, onRemoteDraft, queueDraftSync, rememberSentDraftFiles, removeDraftAttachments, stageDraftAttachment } from '../core/drafts';
 import { voiceFilename } from '../core/voice';
-import { awaitVoiceUpload, forgetVoiceUpload, onVoiceNoteEvent, retryVoiceUpload, subscribeVoiceUploads, takeVoiceUpload, voiceUploadStatusOf, type VoiceUploadStatus } from '../core/voiceNotes';
+import { draftUploadStatusOf, ensureDraftUpload, forgetDraftUpload, onDraftUploadEvent, retryDraftUpload, stageDraftUpload, subscribeDraftUploads, takeDraftUpload, type DraftUploadStatus } from '../core/draftUploads';
 import { uuid, viewerFor, type ViewerKind } from '../core/utils';
 import type { FileKind } from '../core/fileKind';
 import { getCurrentLocation } from '../core/location';
@@ -60,13 +60,6 @@ import { watchFileDrop } from '../core/fileDrop';
 import { selectableProps } from '../core/webProps';
 import { RowBoundary } from './RowBoundary';
 import { control, font, radius, space, useTheme, useThemedStyles, type Palette } from '../theme';
-
-/** The map without one key, without touching the one it came from. */
-function without<T>(map: Record<string, T>, key: string): Record<string, T> {
-  const next: Record<string, T> = {};
-  for (const [k, value] of Object.entries(map)) if (k !== key) next[k] = value;
-  return next;
-}
 
 function pickAssetToPending(asset: { uri?: string; fileName?: string | null; type?: string | null; fileSize?: number | null }): PendingAttachment | null {
   if (!asset.uri) return null;
@@ -256,7 +249,7 @@ export function ChatScreen({
   /** Leaves a sub-agent for the conversation that reached it. Only ever set with `subagent`. */
   onBack?: () => void;
   onStatusPress: () => void;
-  onSend: (text: string, attachments?: OutgoingAttachment[], location?: LocationInput) => void;
+  onSend: (text: string, attachments?: OutgoingAttachment[], location?: LocationInput, threadId?: string) => void;
   /** Server capability; false until the post-connect capability frame says otherwise. */
   locationEnabled: boolean;
   onBubbleMenu: (item: TextItem) => void;
@@ -437,18 +430,8 @@ export function ChatScreen({
   const uploadingRef = useRef(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [clipboardImage, setClipboardImage] = useState(false);
-  /** Percent of each staged file that has reached the server, keyed by attachment id. */
-  const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
-  /** A staged upload that failed. The chip says which one, and the send tries it again. */
-  const [uploadFailed, setUploadFailed] = useState<Record<string, true>>({});
-  /**
-   * Stages consumed by a send, by local chip id. The upload finishes after the message has left
-   * when it was in flight, and announcing it then put the file back on the composer of every
-   * device -- the send had already pruned the id, the announce added it again.
-   */
-  const consumedRef = useRef(new Set<string>());
-  /** The upload running for each staged file, so a send waits for it instead of pushing twice. */
-  const uploadsRef = useRef(new Map<string, Promise<string>>());
+  /** Progress and failures of the staged chips' uploads, from the module that owns them. */
+  const [uploadStatus, setUploadStatus] = useState<DraftUploadStatus>(() => draftUploadStatusOf(threadId));
   const mediaBaseRef = useRef(mediaBase);
   mediaBaseRef.current = mediaBase;
   const [location, setLocation] = useState<LocationData | undefined>();
@@ -467,55 +450,33 @@ export function ChatScreen({
   }, [threadId]);
 
   /**
-   * A draft belongs to its conversation, not to this component. The cleanup runs both when the
-   * screen is unmounted (a page covering the chat on a phone) and just before the swap to
-   * another conversation, which is what stops a message written here from being sent there.
+   * A draft belongs to its conversation, not to this component: the store is what it holds, and
+   * the screen mirrors it. Nothing is written back from a screen that is leaving -- an unmount
+   * during a send would otherwise stage, once more, a chip the store had already let go.
    */
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
 
   useEffect(() => {
-    const scope = draftScope();
     setDraft(draftTextOf(threadId));
     setAttachments(draftAttachmentsOf(threadId));
-    return () => saveDraft(threadId, draftRef.current, attachmentsRef.current, scope);
   }, [threadId]);
 
   /**
-   * The chips on screen are the composer's truth while it is open, so the store stays level with
-   * them: it is what another window's list is merged into, and an upload still running has no
-   * server id yet -- a `draft.files.changed` landing now must keep that chip, not drop it.
+   * A chip staged anywhere -- the composer, the recorder, another device's list -- reaches the
+   * screen through the store, and its upload lives in the module, not in a component instance.
    */
   useEffect(() => {
-    saveDraft(threadId, draftRef.current, attachments);
-  }, [attachments, threadId]);
-
-  /**
-   * A voice take that ends belongs to the conversation that started it, not necessarily the one
-   * on screen. Its staging/upload events arrive for the active thread only; a note staged in
-   * another conversation is already in that conversation's draft and appears when it is opened.
-   */
-  const [voiceUploads, setVoiceUploads] = useState<VoiceUploadStatus>(() => voiceUploadStatusOf(threadId));
-  useEffect(() => {
-    setVoiceUploads(voiceUploadStatusOf(threadId));
-    return subscribeVoiceUploads(changed => {
-      if (changed === threadIdRef.current) setVoiceUploads(voiceUploadStatusOf(changed));
+    setUploadStatus(draftUploadStatusOf(threadId));
+    return subscribeDraftUploads(changed => {
+      if (changed === threadIdRef.current) setUploadStatus(draftUploadStatusOf(changed));
     });
   }, [threadId]);
   useEffect(
     () =>
-      onVoiceNoteEvent(event => {
+      onDraftUploadEvent(event => {
         if (event.threadId !== threadIdRef.current) return;
-        if (event.type === 'staged') {
-          setUploadError(null);
-          setAttachments(current =>
-            current.some(item => item.id === event.attachment.id) ? current : [...current, event.attachment],
-          );
-        } else if (event.type === 'uploaded') {
-          setAttachments(current =>
-            current.map(item => (item.id === event.id ? { ...item, mediaId: event.mediaId } : item)),
-          );
-        }
+        if (event.type === 'staged') setUploadError(null);
       }),
     [],
   );
@@ -533,11 +494,16 @@ export function ChatScreen({
     [threadId],
   );
 
-  /** Sent, or otherwise consumed: drops the pending sync too, or it would land after the send. */
-  const consumeDraft = useCallback(() => {
+  /**
+   * The words leave the field at the tap, and the pending sync with them: the server drops the
+   * draft when it accepts the message, so a debounced `draft.set` from just before the send must
+   * not land after it. The staged chips stay in the store until the message actually goes -- the
+   * send may still be uploading, or its screen gone and replaced by another.
+   */
+  const consumeDraftText = useCallback(() => {
     draftRef.current = '';
     setDraft('');
-    clearDraft(threadId);
+    clearDraftText(threadId);
   }, [threadId]);
 
   /**
@@ -607,47 +573,10 @@ export function ChatScreen({
    * conversation's files and another device can open it before anything is sent. The chip has the
    * server's own copy to draw a thumbnail from. And a send has nothing left to push but words.
    *
-   * A failure is not a banner: the chip says which file it was, and the send uploads it again.
+   * The chip is staged in the draft store and the upload belongs to the module: the screen can be
+   * unmounted (a page covers the chat on a phone) and rebuilt while the bytes travel, and the
+   * chip it finds in the store must meet the same upload, not start a second one.
    */
-  const startUpload = useCallback(
-    (pending: PendingAttachment): void => {
-      if (!deviceInfo || uploadsRef.current.has(pending.id)) return;
-      // Before the upload, so an answer from the server always finds the chip it is about.
-      stageDraftAttachment(threadId, pending);
-      const job = uploadMedia(mediaBase, deviceInfo, threadId, pending, (bytes, total) => {
-        setUploadProgress(current => ({ ...current, [pending.id]: Math.round((bytes / total) * 100) }));
-      })
-        .then(uploaded => {
-          if (mediaBaseRef.current !== mediaBase) throw new Error('server changed during upload');
-          setAttachments(current =>
-            current.map(item => (item.id === pending.id ? { ...item, mediaId: uploaded.id } : item)),
-          );
-          // The bytes are on the server and belong to an unsent message: say so, so the chip
-          // follows the owner to another device and survives this one being killed. Not when the
-          // send already took this chip: the message carries the id, and the pending list must
-          // not grow it back.
-          if (!consumedRef.current.has(pending.id)) {
-            markDraftUploaded(threadId, pending.id, uploaded.id);
-            announceDraftFile(threadId, uploaded.id, {
-              ...(pending.audioAsVoice ? { audioAsVoice: true } : {}),
-              ...(pending.durationMs === undefined ? {} : { durationMs: pending.durationMs }),
-            });
-          }
-          return uploaded.id;
-        })
-        .catch((err: unknown) => {
-          // Out of the map: a later send uploads it again rather than awaiting a refusal.
-          uploadsRef.current.delete(pending.id);
-          setUploadFailed(current => ({ ...current, [pending.id]: true }));
-          throw err;
-        });
-      uploadsRef.current.set(pending.id, job);
-      // Nobody is awaiting it yet. The chip reads the failure, and the send reads it if it comes.
-      job.catch(() => {});
-    },
-    [deviceInfo, mediaBase, threadId],
-  );
-
   const addAssets = useCallback(async (assets: Array<{ uri?: string; fileName?: string | null; type?: string | null; fileSize?: number | null }>) => {
     const prepared: PendingAttachment[] = [];
     for (const asset of assets) {
@@ -666,11 +595,8 @@ export function ChatScreen({
       }
       prepared.push(pending);
     }
-    if (prepared.length > 0) {
-      setAttachments(current => [...current, ...prepared]);
-      for (const pending of prepared) startUpload(pending);
-    }
-  }, [startUpload]);
+    for (const pending of prepared) stageDraftUpload(threadId, pending, { mediaBase, deviceInfo });
+  }, [deviceInfo, mediaBase, threadId]);
 
   const pickPhotos = useCallback(() => {
     setAttachOpen(false);
@@ -825,10 +751,11 @@ export function ChatScreen({
           durationMs: item.recording.durationMs,
         }));
         if (!restored.length) return;
-        setAttachments(current => {
-          const known = new Set(current.map(item => item.id));
-          return [...current, ...restored.filter(item => !known.has(item.id))];
-        });
+        for (const chip of restored) {
+          if (!draftAttachmentsOf(threadId).some(item => item.id === chip.id)) {
+            stageDraftAttachment(threadId, chip);
+          }
+        }
         setUploadError('Recording interrupted. Voice note kept as a draft.');
       }).catch(() => { if (active) setUploadError('Could not restore the interrupted recording.'); });
     };
@@ -843,10 +770,8 @@ export function ChatScreen({
     // does not read the button's state.
     if (uploadingRef.current) return;
     const text = draft.trim();
-    if (!text && attachments.length === 0 && !location) return;
-    // From here on the message owns these chips: an upload that lands later must not announce
-    // them back into the pending list after the send pruned them.
-    for (const attachment of attachmentsRef.current) consumedRef.current.add(attachment.id);
+    const staged = attachmentsRef.current;
+    if (!text && staged.length === 0 && !location) return;
     const stagedLocation = location;
     // The wire carries coordinates and the owner's address decision, never the provider text.
     const locationToSend: LocationInput | undefined = stagedLocation
@@ -863,48 +788,42 @@ export function ChatScreen({
       : undefined;
     // /tag is app-owned: it opens the tags page or the tag editor, never a message to the
     // model. Intercepted here so it works even when the slash-menu is closed.
-    if (!stagedLocation && attachments.length === 0 && onTagCommand?.(text) === true) {
+    if (!stagedLocation && staged.length === 0 && onTagCommand?.(text) === true) {
       discardComposer();
       return;
     }
     // /new is the wire form of the + button: a fresh conversation, not a reset of this one.
     // Intercepted here so it works even when the slash-menu is closed, and never reaches the
     // server as a command about a conversation the user is leaving.
-    if (!stagedLocation && attachments.length === 0 && text.toLowerCase() === '/new') {
+    if (!stagedLocation && staged.length === 0 && text.toLowerCase() === '/new') {
       onNewThread();
       discardComposer();
       return;
     }
-    if (attachments.length > 0) {
-      if (!deviceInfo) {
-        setUploadError('device not initialized');
-        return;
-      }
+    if (staged.length > 0 && !deviceInfo) {
+      setUploadError('device not initialized');
+      return;
+    }
+    // The conversation this message belongs to, even when its upload outlives the screen: on a
+    // phone a page covering the chat unmounts it, and the owner may have moved to another
+    // conversation by the time the bytes land. The send is still this conversation's.
+    const sendThread = threadId;
+    consumeDraftText();
+    if (staged.length > 0) {
       uploadingRef.current = true;
       setUploading(true);
       setUploadError(null);
       (async () => {
         try {
           const refs: OutgoingAttachment[] = [];
-          for (const attachment of attachments) {
-            // The bytes are usually already there: staged uploads start at pick. Awaiting the one
-            // in flight is what keeps a send from pushing a second copy of the same file. A voice
-            // upload has its own pipeline, and its job may have started before this conversation
-            // was opened again.
-            const pendingUpload = attachment.audioAsVoice
-              ? await awaitVoiceUpload(attachment.id).catch(() => undefined)
-              : await uploadsRef.current.get(attachment.id)?.catch(() => undefined);
-            const staged = attachment.mediaId ?? pendingUpload;
+          for (const attachment of staged) {
+            // The bytes are usually already there -- staged uploads start at pick -- and the
+            // module owns the transfer, so a screen rebuilt since still meets the same upload
+            // instead of pushing a second copy of the same file. A failed one is pushed again
+            // here; the message carries its id, so it is not announced as a staged chip.
             const id =
-              staged ??
-              (
-                await uploadMedia(mediaBase, deviceInfo, threadId, attachment, (bytes, total) => {
-                  setUploadProgress(current => ({
-                    ...current,
-                    [attachment.id]: Math.round((bytes / total) * 100),
-                  }));
-                })
-              ).id;
+              attachment.mediaId ??
+              (await ensureDraftUpload(sendThread, attachment, { mediaBase, deviceInfo }));
             refs.push({
               id,
               type: attachment.type,
@@ -918,24 +837,29 @@ export function ChatScreen({
           // The server drops these from the draft when it accepts the message; remembering them
           // here keeps a `draft.files.changed` read before that send, or an upload announced a
           // beat late, from staging a ghost chip back in this composer (2026-12-19).
-          rememberSentDraftFiles(threadId, refs.map(ref => ref.id));
-          for (const attachment of attachments) {
-            if (attachment.audioAsVoice) forgetVoiceUpload(threadId, attachment.id);
-          }
-          setAttachments([]);
-          setUploadProgress({});
-          setUploadFailed({});
-          uploadsRef.current.clear();
+          rememberSentDraftFiles(sendThread, refs.map(ref => ref.id));
+          for (const attachment of staged) forgetDraftUpload(sendThread, attachment.id);
+          // The chips leave the store, which is what every mounted composer for this thread reads:
+          // a screen that replaced this one while the upload ran is cleared too, and a take
+          // recorded while the send waited is kept.
+          removeDraftAttachments(sendThread, staged.flatMap(attachment => [attachment.id, attachment.mediaId].filter((id): id is string => Boolean(id))));
           setLocation(undefined);
           setAddressOverride(null);
-          onSend(text, refs, locationToSend);
+          onSend(text, refs, locationToSend, sendThread);
           scrollToNewest();
         } catch (err) {
           setUploadError(err instanceof Error ? err.message : 'upload failed');
-          // The field is cleared the moment the send is fired, and the upload runs after it: a
-          // failed one took the typed words with it and left the file staged, so the message was
-          // gone with nothing to send again. Given back, unless something was typed since.
-          if (text) setDraft(current => (current.trim() ? current : text));
+          // The words left the field at the tap; give them back when the file is still staged,
+          // unless something was typed since -- in this conversation's field, or in the store.
+          if (text) {
+            if (threadIdRef.current === sendThread && !draftRef.current.trim()) {
+              draftRef.current = text;
+              setDraft(text);
+              queueDraftSync(sendThread, text);
+            } else if (threadIdRef.current !== sendThread) {
+              queueDraftSync(sendThread, text);
+            }
+          }
         } finally {
           uploadingRef.current = false;
           setUploading(false);
@@ -944,12 +868,11 @@ export function ChatScreen({
     } else {
       setLocation(undefined);
       setAddressOverride(null);
-      onSend(text, undefined, locationToSend);
+      onSend(text, undefined, locationToSend, sendThread);
       scrollToNewest();
     }
     if (Platform.OS !== 'web' && prefs.get().dismissKeyboardOnSend) Keyboard.dismiss();
-    consumeDraft();
-  }, [attachments, consumeDraft, deviceInfo, discardComposer, draft, location, addressOverride, mediaBase, onNewThread, onSend, threadId, onTagCommand, scrollToNewest]);
+  }, [consumeDraftText, deviceInfo, discardComposer, draft, location, addressOverride, mediaBase, onNewThread, onSend, threadId, onTagCommand, scrollToNewest]);
 
   /**
    * The sent history, walked by the arrows the way a terminal walks its own: Up goes back one
@@ -1041,16 +964,14 @@ export function ChatScreen({
    */
   const removeAttachment = useCallback(
     (id: string): void => {
-      const staged = attachmentsRef.current.find(item => item.id === id);
+      const staged =
+        attachmentsRef.current.find(item => item.id === id) ??
+        draftAttachmentsOf(threadId).find(item => item.id === id);
       // A held-mic take has a local uri; a chip synced from another window has none, and its
       // native draft belongs to the window that recorded it.
       if (Platform.OS === 'ios' && staged?.uri) deviceBridge.acknowledgeVoiceDraft(staged.uri, mediaBaseRef.current).catch(() => {});
-      const voiceUpload = threadId && staged?.audioAsVoice ? takeVoiceUpload(threadId, id) : undefined;
-      const inFlight = uploadsRef.current.get(id);
-      uploadsRef.current.delete(id);
-      setAttachments(current => current.filter(item => item.id !== id));
-      setUploadProgress(current => without(current, id));
-      setUploadFailed(current => without(current, id));
+      const travelling = threadId ? takeDraftUpload(threadId, id) : undefined;
+      if (threadId) removeDraftAttachments(threadId, [id]);
       if (!threadId) return;
       const drop = (mediaId: string): void => {
         if (mediaBaseRef.current !== mediaBase) return;
@@ -1059,8 +980,7 @@ export function ChatScreen({
         connection.send(encodeFileDelete(threadId, mediaId)).catch(() => {});
       };
       if (staged?.mediaId) drop(staged.mediaId);
-      else if (voiceUpload) voiceUpload.then(mediaId => { if (mediaId) drop(mediaId); }).catch(() => {});
-      else if (inFlight) inFlight.then(drop).catch(() => {});
+      else if (travelling) travelling.then(mediaId => { if (mediaId) drop(mediaId); }).catch(() => {});
     },
     [threadId, mediaBase],
   );
@@ -1071,17 +991,9 @@ export function ChatScreen({
    * The chip stays either way -- a retry that fails again only says so again.
    */
   const retryAttachment = useCallback((attachment: PendingAttachment): void => {
-    if (attachment.audioAsVoice) {
-      setUploadError(null);
-      retryVoiceUpload(threadId, attachment, { mediaBase, deviceInfo });
-      return;
-    }
-    if (uploadsRef.current.has(attachment.id)) return;
     setUploadError(null);
-    setUploadFailed(current => without(current, attachment.id));
-    setUploadProgress(current => ({ ...current, [attachment.id]: 0 }));
-    startUpload(attachment);
-  }, [deviceInfo, mediaBase, startUpload, threadId]);
+    retryDraftUpload(threadId, attachment, { mediaBase, deviceInfo });
+  }, [deviceInfo, mediaBase, threadId]);
 
   /**
    * A staged chip opens what the conversation's files page would open: same viewers, same url.
@@ -1780,7 +1692,7 @@ export function ChatScreen({
             onRemoveAttachment={removeAttachment}
           onOpenAttachment={openStaged}
           attachmentThumb={attachmentThumb}
-          uploadFailed={{ ...uploadFailed, ...voiceUploads.failed }}
+          uploadFailed={uploadStatus.failed}
           onRetryAttachment={retryAttachment}
             onRemoveLocation={removeLocation}
             onPressLocation={openLocationSheet}
@@ -1788,7 +1700,7 @@ export function ChatScreen({
             onCommandEntered={onCommandEntered}
             uploading={uploading}
             uploadError={uploadError}
-            uploadProgress={{ ...uploadProgress, ...voiceUploads.progress }}
+            uploadProgress={uploadStatus.progress}
             streaming={streaming}
             onStop={onStop}
             stopping={stopping}
@@ -1915,14 +1827,14 @@ export function ChatScreen({
           onRemoveAttachment={removeAttachment}
           onOpenAttachment={openStaged}
           attachmentThumb={attachmentThumb}
-          uploadFailed={{ ...uploadFailed, ...voiceUploads.failed }}
+          uploadFailed={uploadStatus.failed}
           onRetryAttachment={retryAttachment}
           onRemoveLocation={removeLocation}
           onPressLocation={openLocationSheet}
           locationBusy={locationBusy}
           onCommandEntered={onCommandEntered}
           uploading={uploading}
-          uploadProgress={{ ...uploadProgress, ...voiceUploads.progress }}
+          uploadProgress={uploadStatus.progress}
           uploadError={uploadError}
           streaming={streaming}
           onStop={onStop}

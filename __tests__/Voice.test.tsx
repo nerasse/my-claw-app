@@ -194,6 +194,53 @@ test('releasing the mic stages the note, and sending it is a separate act', asyn
   await unmount(tree);
 });
 
+test('a voice note whose upload lands after its screen was rebuilt leaves no ghost chip', async () => {
+  // Owner, 2026-12-20: a take recorded while disconnected, sent when the link was still down and
+  // uploaded after the link came back -- the message landed, and the composer kept showing the
+  // same recording, the bubble and the chip playing one file together.
+  let finish: (value: { status: number; body: string }) => void = () => {};
+  bridge.uploadFile.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }) as never);
+
+  const tree = await renderApp();
+  const touch = finger(tree);
+  await touch.down();
+  await touch.up();
+  await waitFor(() => labelsOf(tree).includes('Remove voice message'));
+
+  // The link is down and the send has to wait for the bytes.
+  await ReactTestRenderer.act(async () => {
+    DeviceEventEmitter.emit('claw:ws:state', { state: 'disconnected', reason: 'network' });
+  });
+  await press(tree, 'Send message');
+
+  // A page covers the chat on a phone: the screen is unmounted and rebuilt when it returns.
+  await press(tree, 'Open conversations');
+  await press(tree, 'Open settings');
+  await waitFor(() => labelsOf(tree).includes('Search settings'));
+  await press(tree, 'Back to chat');
+  await waitFor(() => labelsOf(tree).includes('Message to send'));
+  // The chip is still the thread's, restored from the store.
+  expect(stagedNotes(tree)).toBe(1);
+
+  await ReactTestRenderer.act(async () => {
+    DeviceEventEmitter.emit('claw:ws:state', { state: 'connected' });
+    finish({ status: 200, body: JSON.stringify({ id: 'voice-1' }) });
+    await Promise.resolve();
+  });
+  await waitFor(() => chatSends().length > 0);
+  // The message went out and took the chip with it: nothing is left staged in the composer.
+  await waitFor(() => !labelsOf(tree).includes('Remove voice message'));
+  expect(stagedNotes(tree)).toBe(0);
+  expect(chatSends()[0]).toMatchObject({
+    type: 'chat.send',
+    text: '',
+    attachments: [{ id: 'voice-1', type: 'audio', audioAsVoice: true, durationMs: 3400 }],
+  });
+  expect(bridge.uploadFile.mock.calls).toHaveLength(1);
+
+  await unmount(tree);
+});
+
 test('sliding left discards the take during the gesture, without lifting first', async () => {
   const tree = await renderApp();
 

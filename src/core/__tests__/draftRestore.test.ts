@@ -1,6 +1,6 @@
 import { routeServerFrame, type ServerFrameHandlers } from '../frameRouter';
 import { parseServerFrame } from '../protocol';
-import { applyServerDraft, clearAllDrafts, clearDraft, draftAttachmentsOf, draftTextOf, markDraftUploaded, queueDraftSync, saveDraft } from '../drafts';
+import { applyServerDraft, clearAllDrafts, clearDraft, draftAttachmentsOf, draftTextOf, markDraftUploaded, queueDraftSync, stageDraftAttachment } from '../drafts';
 import { sessionStore } from '../sessions';
 
 /**
@@ -122,9 +122,9 @@ test('a chip whose upload just finished is not rebuilt beside itself by the serv
   // announce comes back as a list, or the match finds nothing and the chip is duplicated: one
   // local copy with its thumbnail, one rebuilt from the server (owner, 2026-11-17, "une copie qui
   // reste dans mon chat et je la supprime en cliquant sur la croix").
-  saveDraft(THREAD, '', [
-    { id: 'voice-1', uri: 'file:///take.m4a', filename: 'take.m4a', type: 'audio', mimeType: 'audio/mp4', audioAsVoice: true },
-  ]);
+  stageDraftAttachment(THREAD, {
+    id: 'voice-1', uri: 'file:///take.m4a', filename: 'take.m4a', type: 'audio', mimeType: 'audio/mp4', audioAsVoice: true,
+  });
   markDraftUploaded(THREAD, 'voice-1', 'media-9');
   expect(draftAttachmentsOf(THREAD).map(chip => [chip.id, chip.mediaId])).toEqual([['voice-1', 'media-9']]);
 

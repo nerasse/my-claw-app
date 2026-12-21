@@ -48,14 +48,6 @@ const pending = new Map<string, string>();
 const sentFiles = new Map<string, Map<string, number>>();
 const SENT_FILE_TTL_MS = 10 * 60 * 1000;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let scope = '';
-
-export function draftScope(): string { return scope; }
-export function setDraftScope(origin: string): void {
-  if (scope === origin) return;
-  scope = origin;
-  clearAllDrafts();
-}
 
 export function draftTextOf(threadId: string): string {
   return drafts.get(threadId)?.text ?? '';
@@ -63,17 +55,6 @@ export function draftTextOf(threadId: string): string {
 
 export function draftAttachmentsOf(threadId: string): PendingAttachment[] {
   return drafts.get(threadId)?.attachments ?? [];
-}
-
-export function saveDraft(threadId: string, text: string, attachments: PendingAttachment[], expectedScope = scope): void {
-  if (expectedScope !== scope) return;
-  if (!threadId) return;
-  if (!text.trim() && attachments.length === 0) {
-    drafts.delete(threadId);
-  } else {
-    drafts.set(threadId, { text, attachments });
-  }
-  queueDraftSync(threadId, text);
 }
 
 /**
@@ -115,7 +96,7 @@ function flushDraftSync(): void {
 }
 
 /**
- * The message was sent, or the draft otherwise consumed.
+ * Empties the whole draft: the text and every staged file.
  *
  * Cancelling the pending frame is the point: the server drops the draft when it accepts the
  * message, so a debounced `draft.set` from just before the send would land after it and put the
@@ -126,6 +107,27 @@ export function clearDraft(threadId: string): void {
   pending.delete(threadId);
   synced.set(threadId, '');
   sessionStore.setHasDraft(threadId, false);
+}
+
+/**
+ * The words leave the composer when the send is tapped; the staged files do not.
+ *
+ * A send waits for its uploads, and that wait can outlive the screen (a page covering the chat
+ * on a phone unmounts it) or the conversation the owner is looking at. Clearing the whole draft
+ * here is what used to lose the chips from the store while they were still on screen, so the
+ * unmount of that screen saved them back with no media id: a chip nothing could match to the
+ * message it had just sent, left in the composer as a ghost (owner, 2026-12-20). The chips leave
+ * when the message actually goes (removeDraftAttachments), from the store every window reads.
+ */
+export function clearDraftText(threadId: string): void {
+  if (!threadId) return;
+  const existing = drafts.get(threadId);
+  const attachments = existing?.attachments ?? [];
+  if (attachments.length > 0) drafts.set(threadId, { text: '', attachments });
+  else drafts.delete(threadId);
+  pending.delete(threadId);
+  synced.set(threadId, '');
+  sessionStore.setHasDraft(threadId, attachments.length > 0);
 }
 
 /**
@@ -252,10 +254,10 @@ export function applyServerFiles(threadId: string, files: PendingFileFrame[], mo
 /**
  * The chip is in the store the moment it is staged, not at the next render.
  *
- * `startUpload` announces a finished upload at once, and the server answers with the list it holds.
- * A store that had not heard the chip yet recognised nothing in that answer, which is how the same
- * chip came back rebuilt beside the local one, or was dropped with the next empty list. The screen
- * is the author here: nothing is notified back to it.
+ * The upload announces itself at once, and the server answers with the list it holds. A store
+ * that had not heard the chip yet recognised nothing in that answer, which is how the same chip
+ * came back rebuilt beside the local one, or was dropped with the next empty list. The store is
+ * the one list the composer mirrors, so staging it tells every mounted screen for the thread.
  */
 export function stageDraftAttachment(threadId: string, attachment: PendingAttachment): void {
   if (!threadId) return;
@@ -266,13 +268,44 @@ export function stageDraftAttachment(threadId: string, attachment: PendingAttach
     : [...current, attachment];
   drafts.set(threadId, { text: existing?.text ?? '', attachments: next });
   sessionStore.setHasDraft(threadId, true);
+  notifyFiles(threadId);
 }
 
+/** The upload answered: the chip takes the server id, and the screen sees it with its download. */
 export function markDraftUploaded(threadId: string, chipId: string, mediaId: string): void {
   const current = drafts.get(threadId)?.attachments ?? [];
   if (!current.some(chip => chip.id === chipId && chip.mediaId !== mediaId)) return;
   const next = current.map(chip => (chip.id === chipId ? { ...chip, mediaId } : chip));
   drafts.set(threadId, { text: drafts.get(threadId)?.text ?? '', attachments: next });
+  notifyFiles(threadId);
+}
+
+/**
+ * The chips a message carried leave the thread's draft, wherever its send finished.
+ *
+ * This is the store the composer mirrors, not a setState on the screen that started the send:
+ * that screen may be gone (remounted after a page, or showing another conversation by the time
+ * the upload lands), and its closure would have cleared nothing -- leaving the chip staged in the
+ * composer of the screen that replaced it (owner, 2026-12-20). Matching the media id too catches
+ * a chip the server's list rebuilt beside the one that was staged. Every mounted composer for
+ * the thread is told, and one for another thread ignores the notification.
+ */
+export function removeDraftAttachments(threadId: string, ids: readonly string[]): void {
+  if (!threadId || ids.length === 0) return;
+  const existing = drafts.get(threadId);
+  if (!existing?.attachments.length) return;
+  const next = existing.attachments.filter(
+    chip => !ids.includes(chip.id) && !(chip.mediaId !== undefined && ids.includes(chip.mediaId)),
+  );
+  if (next.length === existing.attachments.length) return;
+  if (!existing.text && next.length === 0) drafts.delete(threadId);
+  else drafts.set(threadId, { text: existing.text, attachments: next });
+  sessionStore.setHasDraft(threadId, existing.text !== '' || next.length > 0);
+  notifyFiles(threadId);
+}
+
+function notifyFiles(threadId: string): void {
+  for (const listener of [...listeners]) listener(threadId, 'files');
 }
 
 /** Stages an uploaded file on the server, so the chip follows the owner to another device. */

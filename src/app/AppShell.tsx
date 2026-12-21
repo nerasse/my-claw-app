@@ -241,7 +241,7 @@ import { NotificationsScreen } from './NotificationsScreen';
 import { PairingScreen, usePairing } from './PairingScreen';
 import { cancelPairing } from '../core/pairingClient';
 import { subscribeAPNs, enableAPNs, subscribeNotificationOpen, setVisiblePushThread, invalidateAPNs } from '../core/apns';
-import { setDraftScope } from '../core/drafts';
+import { clearAllDrafts } from '../core/drafts';
 import { AgentsSettingsScreen } from './AgentsSettingsScreen';
 import { TagsScreen } from './TagsScreen';
 import { AgentDetailScreen } from './AgentDetailScreen';
@@ -1655,8 +1655,9 @@ export function AppShell(): React.JSX.Element {
       }
     });
     const offPending = connection.onPending(setPending);
-    const instance = Platform.OS === 'ios' ? deviceEvents.addListener('claw:instance', ({ origin }: { origin: string }) => {
-      setDraftScope(origin);
+    const instance = Platform.OS === 'ios' ? deviceEvents.addListener('claw:instance', () => {
+      // The other server's drafts mean nothing here; drop them before the new list is fetched.
+      clearAllDrafts();
       dropInflightHistory();
       chatStore.clearAll(); sessionStore.replace([]); modelStore.reset(); questionStore.clear();
       activeThreadRef.current = null;
@@ -2479,8 +2480,11 @@ export function AppShell(): React.JSX.Element {
   );
 
   const sendChat = useCallback(
-    async (text: string, attachments?: OutgoingAttachment[], location?: LocationInput) => {
-      const threadId = activeThreadRef.current ?? uuid();
+    async (text: string, attachments?: OutgoingAttachment[], location?: LocationInput, threadIdOverride?: string) => {
+      // The conversation the composer belonged to when the send was tapped: an upload can
+      // outlive the screen, and the owner may have opened another conversation since. The
+      // message is still that conversation's, not the one now on screen.
+      const threadId = threadIdOverride || activeThreadRef.current || uuid();
       // A `/stop` typed and sent as a message (the arrow, or a word after the command) rather
       // than picked from the slash-menu above: while a stop is already in flight the request is
       // consumed -- nothing sent, and no bubble drawn for it. The server answers nothing to a

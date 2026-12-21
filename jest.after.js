@@ -7,12 +7,12 @@
  */
 const { clearAllDrafts } = require('./src/core/drafts');
 const { clearVoiceCapture } = require('./src/core/voiceCapture');
-const { clearAllVoiceNotes } = require('./src/core/voiceNotes');
+const { clearAllDraftUploads } = require('./src/core/draftUploads');
 const { act } = require('react-test-renderer');
 
 beforeEach(() => {
   clearAllDrafts();
-  clearAllVoiceNotes();
+  clearAllDraftUploads();
   clearVoiceCapture();
   // The stores that outlive a render tree: one test's open page or dragged column would
   // otherwise be the next one's starting state.

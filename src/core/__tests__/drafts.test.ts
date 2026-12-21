@@ -8,14 +8,11 @@ import {
   discardDraft,
   draftAttachmentsOf,
   draftTextOf,
-  draftScope,
-  setDraftScope,
   onRemoteDraft,
   markDraftUploaded,
   rememberSentDraftFiles,
   stageDraftAttachment,
   queueDraftSync,
-  saveDraft,
 } from '../drafts';
 
 const THREAD = 't-draft';
@@ -42,16 +39,6 @@ function typed(): Array<{ type: string; threadId: string; text: string }> {
 }
 
 describe('draft sync', () => {
-  test('switching instances cancels pending sync and ignores a late screen cleanup', () => {
-    setDraftScope('https://first.example');
-    const previous = draftScope();
-    saveDraft(THREAD, 'private draft', []);
-    setDraftScope('https://second.example');
-    saveDraft(THREAD, 'private draft', [], previous);
-    jest.advanceTimersByTime(500);
-    expect(draftTextOf(THREAD)).toBe('');
-    expect(sent).toEqual([]);
-  });
   test('a burst of keystrokes is one frame', () => {
     for (const text of ['b', 'bo', 'bon', 'bonj', 'bonjour']) queueDraftSync(THREAD, text);
     expect(sent).toHaveLength(0);
@@ -118,7 +105,7 @@ describe('draft sync', () => {
   });
 
   test('a page never overwrites text typed here and not yet acknowledged', () => {
-    saveDraft(THREAD, 'frappe ici, pas encore partie', []);
+    queueDraftSync(THREAD, 'frappe ici, pas encore partie');
     applyServerDraft(THREAD, 'la version d hier');
     expect(draftTextOf(THREAD)).toBe('frappe ici, pas encore partie');
   });
@@ -143,7 +130,7 @@ describe('draft sync', () => {
 
   test('a draft consumed without a send is cleared on the server too', () => {
     // /new and /tag: no message reaches the server, so nothing in the send path clears its copy.
-    saveDraft(THREAD, '/new', []);
+    queueDraftSync(THREAD, '/new');
     jest.advanceTimersByTime(500);
     discardDraft(THREAD);
 
@@ -169,18 +156,10 @@ describe('draft sync', () => {
     expect(seen).toEqual([THREAD, 't-other']);
   });
 
-  test('saving on unmount syncs what was written', () => {
-    saveDraft(THREAD, 'ecrit puis quitte', []);
-    jest.advanceTimersByTime(500);
-
-    expect(typed()).toEqual([{ type: 'draft.set', threadId: THREAD, text: 'ecrit puis quitte' }]);
-    expect(draftTextOf(THREAD)).toBe('ecrit puis quitte');
-  });
-
   test('an emptied composer clears the draft everywhere', () => {
-    saveDraft(THREAD, 'quelque chose', []);
+    queueDraftSync(THREAD, 'quelque chose');
     jest.advanceTimersByTime(500);
-    saveDraft(THREAD, '', []);
+    queueDraftSync(THREAD, '');
     jest.advanceTimersByTime(500);
 
     expect(typed()[1]).toEqual({ type: 'draft.set', threadId: THREAD, text: '' });
@@ -207,16 +186,14 @@ describe('files in a draft', () => {
 
   test('a page adds what this device did not know and removes nothing', () => {
     // A chip uploaded here left before the page was built: the page must not take it away.
-    saveDraft(THREAD, '', [{ id: 'local', uri: 'file:///p.jpg', filename: 'p.jpg', type: 'image', mimeType: 'image/jpeg' }]);
+    stageDraftAttachment(THREAD, { id: 'local', uri: 'file:///p.jpg', filename: 'p.jpg', type: 'image', mimeType: 'image/jpeg' });
     applyServerFiles(THREAD, [FILE], 'merge');
     expect(draftAttachmentsOf(THREAD).map(chip => chip.mediaId ?? chip.id)).toEqual(['local', 'media-1']);
   });
 
   test('the server list is authoritative, and keeps an upload that has no id yet', () => {
-    saveDraft(THREAD, '', [
-      { id: 'local-uploading', uri: 'file:///p.jpg', filename: 'p.jpg', type: 'image', mimeType: 'image/jpeg' },
-      { id: 'gone', mediaId: 'gone', filename: 'gone.png', type: 'image', mimeType: 'image/png' },
-    ]);
+    stageDraftAttachment(THREAD, { id: 'local-uploading', uri: 'file:///p.jpg', filename: 'p.jpg', type: 'image', mimeType: 'image/jpeg' });
+    stageDraftAttachment(THREAD, { id: 'gone', mediaId: 'gone', filename: 'gone.png', type: 'image', mimeType: 'image/png' });
     applyServerFiles(THREAD, [FILE], 'replace');
     expect(draftAttachmentsOf(THREAD).map(chip => chip.mediaId ?? chip.id)).toEqual(['media-1', 'local-uploading']);
     // The one the server kept from this device keeps its local uri: the thumb is already here.
@@ -224,9 +201,8 @@ describe('files in a draft', () => {
   });
 
   test('a chip already known keeps its local uri when the server sends it back', () => {
-    saveDraft(THREAD, 'legende', [
-      { id: 'local', mediaId: 'media-1', uri: 'file:///p.jpg', filename: 'photo.png', type: 'image', mimeType: 'image/png' },
-    ]);
+    stageDraftAttachment(THREAD, { id: 'local', mediaId: 'media-1', uri: 'file:///p.jpg', filename: 'photo.png', type: 'image', mimeType: 'image/png' });
+    queueDraftSync(THREAD, 'legende');
     applyServerFiles(THREAD, [FILE], 'replace');
     const [chip] = draftAttachmentsOf(THREAD);
     expect(chip?.uri).toBe('file:///p.jpg');
