@@ -7,7 +7,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Scanning a pairing QR is the only use: asked when the scanner opens, never at boot. -->
+    <!-- Two uses: the pairing QR scanner and the system camera for a chat photo. The image picker
+         refuses to launch once the manifest declares CAMERA without the runtime grant, so both
+         ask at their own gesture, never at boot. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

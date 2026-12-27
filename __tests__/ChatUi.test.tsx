@@ -3,7 +3,7 @@
  */
 
 import ReactTestRenderer from 'react-test-renderer';
-import { DeviceEventEmitter, FlatList, PermissionsAndroid, StyleSheet } from 'react-native';
+import { DeviceEventEmitter, FlatList, PermissionsAndroid, Platform, StyleSheet } from 'react-native';
 import { chatStore } from '../src/core/chat';
 import { deviceBridge } from '../src/core/nativeBridge';
 import { commandStore } from '../src/core/commands';
@@ -360,6 +360,117 @@ test('the attach button opens the picker sheet and the sheet closes on cancel', 
   await pressLabel(tree, 'Close menu');
   expect(textsOf(tree)).not.toContain('Photo from gallery');
   await unmount(tree);
+});
+
+test('a gallery picker that fails says so instead of closing on nothing', async () => {
+  const { launchImageLibrary } = require('react-native-image-picker');
+  launchImageLibrary.mockImplementationOnce((_options: unknown, callback: (result: { errorCode: string }) => void) =>
+    callback({ errorCode: 'others' }),
+  );
+  const tree = await renderWithHistory();
+
+  await pressLabel(tree, 'Add attachment');
+  await waitFor(() => textsOf(tree).includes('Photo from gallery'));
+  await pressText(tree, 'Photo from gallery');
+
+  await waitFor(() => textsOf(tree).includes('Could not open the photo library.'));
+  await unmount(tree);
+});
+
+describe('taking a photo on Android', () => {
+  const { launchCamera } = require('react-native-image-picker');
+  let originalOs: typeof Platform.OS;
+
+  beforeEach(() => {
+    originalOs = Platform.OS;
+    Platform.OS = 'android';
+    launchCamera.mockClear();
+  });
+
+  afterEach(() => {
+    Platform.OS = originalOs;
+    jest.restoreAllMocks();
+  });
+
+  test('asks for the camera permission the manifest forces before opening the system camera', async () => {
+    const check = jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(false);
+    const request = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
+    launchCamera.mockImplementationOnce((_options: unknown, callback: (result: Record<string, unknown>) => void) => {
+      callback({
+        didCancel: false,
+        assets: [{ uri: 'file:///cache/take.jpg', fileName: 'take.jpg', type: 'image/jpeg', fileSize: 2048 }],
+      });
+    });
+    const tree = await renderWithHistory();
+
+    await pressLabel(tree, 'Add attachment');
+    await waitFor(() => textsOf(tree).includes('Take a photo'));
+    await pressText(tree, 'Take a photo');
+
+    await waitFor(() => launchCamera.mock.calls.length === 1);
+    expect(check).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.CAMERA);
+    expect(request).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.CAMERA);
+    expect(launchCamera.mock.calls[0][0]).toEqual({ mediaType: 'photo', quality: 0.8 });
+    await waitFor(() => stringsOf(tree).includes('take.jpg'));
+    await unmount(tree);
+  });
+
+  test('a refused camera permission says so and never opens the camera', async () => {
+    jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(false);
+    jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
+    const tree = await renderWithHistory();
+
+    await pressLabel(tree, 'Add attachment');
+    await waitFor(() => textsOf(tree).includes('Take a photo'));
+    await pressText(tree, 'Take a photo');
+
+    await waitFor(() => textsOf(tree).includes('Camera permission is needed to take a photo.'));
+    expect(launchCamera).not.toHaveBeenCalled();
+    await unmount(tree);
+  });
+
+  test('a blocked camera permission points at the system settings', async () => {
+    jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(false);
+    jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN);
+    const tree = await renderWithHistory();
+
+    await pressLabel(tree, 'Add attachment');
+    await waitFor(() => textsOf(tree).includes('Take a photo'));
+    await pressText(tree, 'Take a photo');
+
+    await waitFor(() => textsOf(tree).includes('Camera blocked. Enable it in system settings.'));
+    expect(launchCamera).not.toHaveBeenCalled();
+    await unmount(tree);
+  });
+
+  test('a granted camera permission goes straight to the system camera', async () => {
+    jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true);
+    const request = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
+    const tree = await renderWithHistory();
+
+    await pressLabel(tree, 'Add attachment');
+    await waitFor(() => textsOf(tree).includes('Take a photo'));
+    await pressText(tree, 'Take a photo');
+
+    await waitFor(() => launchCamera.mock.calls.length === 1);
+    expect(request).not.toHaveBeenCalled();
+    await unmount(tree);
+  });
+
+  test('a camera that refuses to open says why instead of closing on nothing', async () => {
+    jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true);
+    launchCamera.mockImplementationOnce((_options: unknown, callback: (result: { errorCode: string }) => void) =>
+      callback({ errorCode: 'camera_unavailable' }),
+    );
+    const tree = await renderWithHistory();
+
+    await pressLabel(tree, 'Add attachment');
+    await waitFor(() => textsOf(tree).includes('Take a photo'));
+    await pressText(tree, 'Take a photo');
+
+    await waitFor(() => textsOf(tree).includes('Camera is not available on this device.'));
+    await unmount(tree);
+  });
 });
 
 test('the paste action appears only when the clipboard holds an image, and stages it', async () => {

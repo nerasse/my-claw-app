@@ -37,6 +37,7 @@ import { deviceBridge, deviceEvents } from '../core/nativeBridge';
 import { useCommands } from '../core/commands';
 import { encodeCommandsList, encodeFileDelete, type AttachmentMeta, type LocationData, type LocationInput, type SpawnStatus, type SubAgentEntry } from '../core/protocol';
 import type { OutgoingAttachment, PendingAttachment } from '../core/upload';
+import { cameraPermissionError, ensureCameraPermission, pickerFailure, type CameraPermission } from '../core/mediaPicker';
 import { mediaUrl } from '../core/mediaUrl';
 import { prefs } from '../core/prefs';
 import { clearDraftText, discardDraft, draftAttachmentsOf, draftTextOf, forgetDraftFile, onRemoteDraft, queueDraftSync, rememberSentDraftFiles, removeDraftAttachments, stageDraftAttachment } from '../core/drafts';
@@ -600,15 +601,34 @@ export function ChatScreen({
 
   const pickPhotos = useCallback(() => {
     setAttachOpen(false);
+    setUploadError(null);
     launchImageLibrary({ mediaType: 'photo', selectionLimit: 0, quality: 0.8 }, result => {
-      if (!result.didCancel && result.assets) addAssets(result.assets);
+      const failure = pickerFailure(result, 'Could not open the photo library.');
+      if (failure) setUploadError(failure);
+      else if (result.assets) addAssets(result.assets);
     });
   }, [addAssets]);
 
-  const takePhoto = useCallback(() => {
+  const takePhoto = useCallback(async () => {
     setAttachOpen(false);
-    launchCamera({ mediaType: 'photo', saveToPhotos: true, quality: 0.8 }, result => {
-      if (!result.didCancel && result.assets) addAssets(result.assets);
+    setUploadError(null);
+    let permission: CameraPermission;
+    try {
+      permission = await ensureCameraPermission();
+    } catch {
+      setUploadError('Could not ask for camera access.');
+      return;
+    }
+    if (permission !== 'granted') {
+      setUploadError(cameraPermissionError(permission));
+      return;
+    }
+    // saveToPhotos stays off: the server copy is what outlives the take, and saving to the gallery
+    // needs WRITE_EXTERNAL_STORAGE on Android 9 and below, which this app does not declare.
+    launchCamera({ mediaType: 'photo', quality: 0.8 }, result => {
+      const failure = pickerFailure(result, 'Could not open the camera.');
+      if (failure) setUploadError(failure);
+      else if (result.assets) addAssets(result.assets);
     });
   }, [addAssets]);
 
