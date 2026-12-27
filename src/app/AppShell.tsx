@@ -2440,7 +2440,13 @@ export function AppShell(): React.JSX.Element {
           location,
         );
         const isVoiceNote = attachments?.some(attachment => attachment.audioAsVoice) ?? false;
-        if (!isSubAgentThread(threadId)) sessionStore.touch(threadId, text || (isVoiceNote ? '(voice message)' : location ? '(location)' : '(attachment)'));
+        if (!isSubAgentThread(threadId)) {
+          sessionStore.touch(
+            threadId,
+            text || (isVoiceNote ? '(voice message)' : location ? '(location)' : '(attachment)'),
+            pendingWorkspaceRef.current.get(threadId),
+          );
+        }
       }
       // Armed before the send, never after: a fast receipt would otherwise land on a bubble not yet
       // waiting and the wait would run out on a message that did arrive. Only on a link that calls

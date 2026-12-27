@@ -209,7 +209,12 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
     // card in the parent thread.
     if (isSubAgentThread(threadId)) return;
     chatStore.markUnread(threadId);
-    sessionStore.ensure(threadId, text);
+    if (sessionStore.has(threadId)) return;
+    // A thread this window has not listed yet: the activity frame carries neither a workspace
+    // nor a message count, so the fresh row wore no badge until the next reconnect. Ask for the
+    // listing now; `ensure` adds the row first, so the rest of the run stays quiet.
+    sessionStore.ensure(threadId, text, pendingWorkspace?.get(threadId));
+    connection.send(encodeSessionList()).catch(() => {});
   };
 
   // Any frame that names a thread is the server speaking about it: the liveness watch reads
@@ -255,14 +260,14 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
       // in the drawer here before its bubbles can be read.
       noteActivity(frame.threadId, frame.text);
       // A message sent is what orders the list, wherever it was typed.
-      if (!isSubAgentThread(frame.threadId)) sessionStore.touch(frame.threadId, frame.text);
+      if (!isSubAgentThread(frame.threadId)) sessionStore.touch(frame.threadId, frame.text, pendingWorkspace?.get(frame.threadId));
       break;
     case 'chat.subagent.return':
       chatStore.addSubAgentReturn(frame.threadId, frame.id, frame.text, frame.subagentId, frame.label, frame.status, frame.kind ?? 'return');
       // A return is a message: it wakes the thread and orders it in the drawer, like an incoming
       // answer. Without this the conversation that a sub-agent just reported into read as idle.
       noteActivity(frame.threadId, frame.text);
-      if (!isSubAgentThread(frame.threadId)) sessionStore.touch(frame.threadId, frame.text);
+      if (!isSubAgentThread(frame.threadId)) sessionStore.touch(frame.threadId, frame.text, pendingWorkspace?.get(frame.threadId));
       break;
     case 'chat.cron.delivery':
       chatStore.addCronDelivery(frame.threadId, {
@@ -278,7 +283,7 @@ export function routeServerFrame(frame: ServerFrame, handlers: ServerFrameHandle
       // A delivery wakes the thread and orders it in the drawer, exactly like a sub-agent's return:
       // the conversation's agent is expected to answer it.
       noteActivity(frame.threadId, frame.text);
-      if (!isSubAgentThread(frame.threadId)) sessionStore.touch(frame.threadId, frame.text);
+      if (!isSubAgentThread(frame.threadId)) sessionStore.touch(frame.threadId, frame.text, pendingWorkspace?.get(frame.threadId));
       break;
     case 'chat.compaction':
       // No ring, no unread mark, and deliberately no `noteActivity`: a compaction is not a

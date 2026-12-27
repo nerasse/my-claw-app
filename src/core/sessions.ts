@@ -67,11 +67,18 @@ class SessionStoreImpl {
   }
 
   /** A thread the server has not listed yet (just created, or activity while offline). */
-  ensure(threadId: string, sampleText: string): void {
+  ensure(threadId: string, sampleText: string, workspace?: string): void {
     if (this.list.some(summary => summary.threadId === threadId)) return;
     const now = new Date().toISOString();
     this.list = [
-      { threadId, title: titleFromText(sampleText), messageCount: 0, createdAt: now, lastActiveAt: now },
+      {
+        threadId,
+        title: titleFromText(sampleText),
+        messageCount: 0,
+        createdAt: now,
+        lastActiveAt: now,
+        ...(workspace ? { workspace } : {}),
+      },
       ...this.list,
     ];
     this.emit();
@@ -80,13 +87,25 @@ class SessionStoreImpl {
   /**
    * A message was just sent into this thread, from here or mirrored from another window: it goes to
    * the top of the list, which is the order the server sorts on. Listed if it was not yet.
+   *
+   * The workspace is the one the client already knows for a thread the listing never carried (the
+   * + picker's choice, kept in the shell's pending map): without it the fresh row wore no badge
+   * until the next listing landed, which on the web took a page reload.
    */
-  touch(threadId: string, sampleText: string): void {
+  touch(threadId: string, sampleText: string, workspace?: string): void {
     const now = new Date().toISOString();
     const existing = this.list.find(summary => summary.threadId === threadId);
     const touched: SessionSummary = existing
       ? { ...existing, lastMessageAt: now }
-      : { threadId, title: titleFromText(sampleText), messageCount: 0, createdAt: now, lastActiveAt: now, lastMessageAt: now };
+      : {
+          threadId,
+          title: titleFromText(sampleText),
+          messageCount: 0,
+          createdAt: now,
+          lastActiveAt: now,
+          lastMessageAt: now,
+          ...(workspace ? { workspace } : {}),
+        };
     this.list = [touched, ...this.list.filter(summary => summary.threadId !== threadId)];
     this.emit();
   }

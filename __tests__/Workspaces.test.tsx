@@ -8,7 +8,7 @@ import { chatStore } from '../src/core/chat';
 import { deviceBridge } from '../src/core/nativeBridge';
 import { sessionStore } from '../src/core/sessions';
 import type { HistoryEntry, WorkspaceEntry } from '../src/core/protocol';
-import { labelsOf, renderApp, textsOf, unmount, waitFor, type Tree } from '../test-utils/render';
+import { labelsOf, renderApp, renderAppHome, textsOf, unmount, waitFor, type Tree } from '../test-utils/render';
 
 const bridge = deviceBridge as jest.Mocked<typeof deviceBridge>;
 const THREAD = 't-ws';
@@ -171,6 +171,75 @@ test('the server answer supersedes the optimistic pick once the conversation is 
       { threadId, title: '(new conversation)', messageCount: 0, createdAt: '2026-01-03T00:00:00.000Z', lastActiveAt: '2026-01-03T10:00:00.000Z', workspace: 'sofa' },
       { threadId: THREAD, title: 'the active one', messageCount: 4, createdAt: '2026-01-01T00:00:00.000Z', lastActiveAt: '2026-01-01T10:00:00.000Z' },
     ]);
+  });
+
+  await pressLabel(tree, 'Open conversations');
+  await waitFor(() => textsOf(tree).includes('sofa'));
+  await unmount(tree);
+});
+
+test('a conversation created in a named workspace keeps its badge before any listing', async () => {
+  const tree = await renderAppHome();
+  await emit({ type: 'workspaces.list.result', workspaces: WORKSPACES });
+
+  await pressLabel(tree, 'New conversation');
+  await waitFor(() => labelsOf(tree).includes('sofa'));
+  await pressLabel(tree, 'sofa');
+  await waitFor(() => labelsOf(tree).includes('Message to send'));
+  const input = tree.root.find(
+    node => String(node.type) === 'TextInput' && (node.props.placeholder === 'Ask anything' || node.props.placeholder === 'message'),
+  );
+  await ReactTestRenderer.act(async () => {
+    input.props.onChangeText('hello from sofa');
+  });
+  await pressLabel(tree, 'Send message');
+  await ReactTestRenderer.act(async () => {});
+  const threadId = String(sentOf(tree, 'session.workspace.set')[0]!.threadId);
+
+  // The row exists from the local echo while the server still holds no listing for it: the
+  // badge has to come from the pick, not from a reload.
+  expect(sessionStore.workspaceOf(threadId)).toBe('sofa');
+  await pressLabel(tree, 'Open conversations');
+  await waitFor(() => textsOf(tree).includes('sofa'));
+  await unmount(tree);
+});
+
+test('a workspace switch on an existing conversation badges its row without a listing', async () => {
+  const tree = await renderWithHistory();
+  await ReactTestRenderer.act(async () => {
+    sessionStore.replace([
+      { threadId: THREAD, title: 'the active one', messageCount: 4, createdAt: '2026-01-01T00:00:00.000Z', lastActiveAt: '2026-01-01T10:00:00.000Z', workspace: 'default' },
+    ]);
+  });
+  await emit({ type: 'workspaces.list.result', workspaces: WORKSPACES });
+
+  await pressLabel(tree, 'Open conversations');
+  await pressLabel(tree, 'Actions for conversation the active one');
+  await waitFor(() => labelsOf(tree).includes('Change workspace'));
+  await pressLabel(tree, 'Change workspace');
+  await waitFor(() => labelsOf(tree).includes('sofa'));
+  await pressLabel(tree, 'sofa');
+  await waitFor(() => !labelsOf(tree).includes('Change workspace'));
+
+  expect(sessionStore.workspaceOf(THREAD)).toBe('sofa');
+  expect(textsOf(tree)).toContain('sofa');
+  await unmount(tree);
+});
+
+test('a conversation first seen through activity asks for the listing and badges its workspace', async () => {
+  const tree = await renderWithHistory();
+  bridge.sendMessage.mockClear();
+
+  await emit({ type: 'chat.message', threadId: 'remote-thread', id: 'm-remote', text: 'hello from the phone' });
+  await waitFor(() => sentOf(tree, 'session.list').length === 1);
+  expect(sessionStore.has('remote-thread')).toBe(true);
+
+  await emit({
+    type: 'session.list.result',
+    sessions: [
+      { threadId: 'remote-thread', title: 'hello from the phone', messageCount: 1, createdAt: '2026-01-04T00:00:00.000Z', lastActiveAt: '2026-01-04T10:00:00.000Z', workspace: 'sofa' },
+    ],
+    folders: [],
   });
 
   await pressLabel(tree, 'Open conversations');
