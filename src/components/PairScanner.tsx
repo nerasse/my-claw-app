@@ -1,7 +1,8 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import type * as ExpoCamera from 'expo-camera';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
+import { cameraPermissionGranted, ensureCameraPermission } from '../core/mediaPicker';
 import { serverFromClaimUrl } from '../core/serverUrl';
 
 /**
@@ -12,9 +13,8 @@ import { serverFromClaimUrl } from '../core/serverUrl';
  * unconditionally, so the require has to tolerate the absence instead of crashing the app at boot.
  */
 let CameraView: typeof ExpoCamera.CameraView | null = null;
-let useCameraPermissions: typeof ExpoCamera.useCameraPermissions | null = null;
 try {
-  ({ CameraView, useCameraPermissions } = require('expo-camera') as typeof ExpoCamera);
+  ({ CameraView } = require('expo-camera') as typeof ExpoCamera);
 } catch {
   // absent on store builds; PairScanner is never mounted there
 }
@@ -35,6 +35,22 @@ export function codeFromScan(raw: string): string | null {
   return /^[0-9A-Z]{8}$/.test(cleaned) ? cleaned : null;
 }
 
+type CameraAccess = 'asking' | 'granted' | 'denied' | 'blocked' | 'unavailable';
+
+function accessMessage(access: CameraAccess): string {
+  switch (access) {
+    case 'asking':
+      return 'Asking for the camera permission…';
+    case 'denied':
+      return 'The scanner needs the camera. Nothing is recorded: the frame is read for a code and dropped.';
+    case 'blocked':
+      return 'Camera access is off for this app. Enable it in the system settings, or type the code instead.';
+    case 'granted':
+    case 'unavailable':
+      return 'The camera is not available. Type the code instead.';
+  }
+}
+
 export function PairScanner({
   onCode,
   onClose,
@@ -45,14 +61,43 @@ export function PairScanner({
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const [rejected, setRejected] = useState(false);
-  // The hook cannot run when the module is absent: the require happens at module scope, and a
-  // stand-in keeps the call unconditional, so the hook order is the same on every build lineage.
-  const usePermissions: typeof ExpoCamera.useCameraPermissions = useCameraPermissions
-    ?? ((() => [null, undefined, undefined]) as unknown as typeof ExpoCamera.useCameraPermissions);
-  const [permission, requestPermission] = usePermissions();
+  const [access, setAccess] = useState<CameraAccess>(CameraView ? 'asking' : 'unavailable');
   // A camera fires the same barcode many times a second; the first one wins and the rest are
   // dropped, or the owner gets a dozen lookups for one scan.
   const handled = useRef(false);
+
+  const ask = useCallback(() => {
+    if (!CameraView) {
+      setAccess('unavailable');
+      return;
+    }
+    setAccess('asking');
+    ensureCameraPermission()
+      .then(setAccess)
+      .catch(() => setAccess('unavailable'));
+  }, []);
+
+  // Opening the scanner is the gesture that needs the camera: ask on mount instead of waiting
+  // for a second tap on an Allow button (the photo action asks the same way, at its own tap).
+  useEffect(() => {
+    ask();
+  }, [ask]);
+
+  // Returning from the system settings after enabling the camera shows the scanner without
+  // closing and reopening it. Read the grant, never ask again here.
+  const denied = access === 'denied' || access === 'blocked';
+  useEffect(() => {
+    if (!denied) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      cameraPermissionGranted()
+        .then(granted => {
+          if (granted) setAccess('granted');
+        })
+        .catch(() => {});
+    });
+    return () => subscription.remove();
+  }, [denied]);
 
   const onScan = useCallback(
     ({ data }: { data: string }) => {
@@ -68,53 +113,55 @@ export function PairScanner({
     [onCode],
   );
 
-  if (!CameraView || !permission) return <View style={styles.root} />;
-
-  if (!permission.granted) {
+  if (access === 'granted' && CameraView) {
     return (
       <View style={styles.root}>
-        <Text style={styles.message}>
-          {permission.canAskAgain
-            ? 'The scanner needs the camera. Nothing is recorded: the frame is read for a code and dropped.'
-            : 'Camera access is off for this app. Enable it in the system settings, or type the code instead.'}
-        </Text>
-        <View style={styles.actions}>
-          <Pressable style={styles.button} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close the scanner">
-            <Text style={styles.buttonText}>Close</Text>
-          </Pressable>
-          {permission.canAskAgain ? (
-            <Pressable
-              style={[styles.button, styles.primary]}
-              onPress={() => {
-                requestPermission().catch(() => {});
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Allow the camera"
-            >
-              <Text style={styles.buttonText}>Allow</Text>
-            </Pressable>
-          ) : null}
+        <View style={styles.frame}>
+          <CameraView
+            style={styles.camera}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={onScan}
+          />
         </View>
+        <Text style={styles.hint}>
+          {rejected ? 'that code is not a pairing code' : 'point the camera at the code on the browser'}
+        </Text>
+        <Pressable style={styles.button} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close the scanner">
+          <Text style={styles.buttonText}>Cancel</Text>
+        </Pressable>
       </View>
     );
   }
 
   return (
     <View style={styles.root}>
-      <View style={styles.frame}>
-        <CameraView
-          style={styles.camera}
-          facing="back"
-          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={onScan}
-        />
+      <Text style={styles.message}>{accessMessage(access)}</Text>
+      <View style={styles.actions}>
+        <Pressable style={styles.button} onPress={onClose} accessibilityRole="button" accessibilityLabel="Type the code instead">
+          <Text style={styles.buttonText}>Type the code</Text>
+        </Pressable>
+        {access === 'denied' ? (
+          <Pressable
+            style={[styles.button, styles.primary]}
+            onPress={ask}
+            accessibilityRole="button"
+            accessibilityLabel="Allow the camera">
+            <Text style={styles.buttonText}>Allow</Text>
+          </Pressable>
+        ) : null}
+        {access === 'blocked' ? (
+          <Pressable
+            style={[styles.button, styles.primary]}
+            onPress={() => {
+              Linking.openSettings().catch(() => {});
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Open the system settings">
+            <Text style={styles.buttonText}>Open settings</Text>
+          </Pressable>
+        ) : null}
       </View>
-      <Text style={styles.hint}>
-        {rejected ? 'that code is not a pairing code' : 'point the camera at the code on the browser'}
-      </Text>
-      <Pressable style={styles.button} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close the scanner">
-        <Text style={styles.buttonText}>Cancel</Text>
-      </Pressable>
     </View>
   );
 }

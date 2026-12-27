@@ -7,9 +7,10 @@ const React = require('react');
 
 const CameraView = () => React.createElement('CameraView', null);
 
-const useCameraPermissions = () => [
-  { granted: true, canAskAgain: true, status: 'granted' },
-  jest.fn(async () => ({ granted: true, canAskAgain: true, status: 'granted' })),
-];
+const granted = { granted: true, canAskAgain: true, status: 'granted' };
+const Camera = {
+  getCameraPermissionsAsync: jest.fn(async () => granted),
+  requestCameraPermissionsAsync: jest.fn(async () => granted),
+};
 
-module.exports = { CameraView, useCameraPermissions };
+module.exports = { Camera, CameraView };
