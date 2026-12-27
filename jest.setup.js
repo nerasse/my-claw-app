@@ -103,6 +103,8 @@ jest.mock('@likashefqet/react-native-image-zoom', () => {
   const stub = props =>
     React.createElement(Pressable, {
       accessibilityLabel: 'Zoomable image',
+      // The uri the zoom view loads: what the viewer tests read back (the stub draws nothing).
+      accessibilityHint: props.uri,
       onPress: props.onSingleTap,
     });
   return { __esModule: true, default: stub, ImageZoom: stub, Zoomable: stub };

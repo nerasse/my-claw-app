@@ -943,7 +943,7 @@ export function ChatScreen({
   // viewer setters come from AppShell as state setters, so this closure only changes when the
   // screen genuinely changes.
   const openAttachment = useCallback(
-    (kind: ViewerKind, target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind }) => {
+    (kind: ViewerKind, target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind; thumb?: string }) => {
       // One picture is a gallery of one: the same viewer, so nothing has two behaviours.
       if (kind === 'image') return onOpenImage([{ ...target }], 0);
       // Prose and code are the same reader, which picks its rendering from the file's kind.
@@ -1028,10 +1028,15 @@ export function ChatScreen({
         deviceInfo && attachment.mediaId ? mediaUrl(mediaBase, deviceInfo, attachment.mediaId) : undefined;
       const url = remote ?? attachment.uri;
       if (!url) return;
+      const thumb =
+        attachment.type === 'image' && deviceInfo && attachment.mediaId
+          ? mediaUrl(mediaBase, deviceInfo, attachment.mediaId, { thumb: '1' })
+          : undefined;
       openAttachment(viewerFor(attachment.type, attachment.filename) ?? 'file', {
         url,
         filename: attachment.filename,
         sizeBytes: attachment.sizeBytes,
+        ...(thumb ? { thumb } : {}),
       });
     },
     [deviceInfo, mediaBase, openAttachment],

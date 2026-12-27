@@ -26,6 +26,7 @@ const keyOfFile = (item: SessionFileMeta): string => item.id;
 const FileRow = React.memo(function FileRowView({
   item,
   uri,
+  thumb,
   danger,
   onOpen,
   onDelete,
@@ -33,6 +34,8 @@ const FileRow = React.memo(function FileRowView({
   item: SessionFileMeta;
   /** Pre-built so the row does not need the media base or the device token. */
   uri: string;
+  /** The display-sized preview of a picture; `uri` stays the download's copy. */
+  thumb: string;
   danger: string;
   onOpen: (item: SessionFileMeta) => void;
   onDelete: (item: SessionFileMeta) => void;
@@ -46,7 +49,7 @@ const FileRow = React.memo(function FileRowView({
         accessibilityRole="button"
         accessibilityLabel={`Open file ${item.filename}`}>
         {uri ? (
-          <Image source={{ uri }} style={styles.thumb} resizeMode="cover" accessibilityLabel={item.filename} />
+          <Image source={{ uri: thumb || uri }} style={styles.thumb} resizeMode="cover" accessibilityLabel={item.filename} />
         ) : (
           <View style={[styles.thumb, styles.thumbLabel]}>
             <Text style={styles.thumbLabelText}>{TYPE_LABEL[item.type]}</Text>
@@ -122,6 +125,9 @@ export function FilesScreen({
         url: mediaUrl(mediaBase, deviceInfo, item.id),
         filename: item.filename,
         sizeBytes: item.sizeBytes,
+        ...(item.type === 'image'
+          ? { thumb: mediaUrl(mediaBase, deviceInfo, item.id, { thumb: '1' }) }
+          : {}),
       };
       const kind = viewerFor(item.type, item.filename, item.kind);
       if (kind === 'image') onOpenImage([{ ...target }], 0);
@@ -141,6 +147,7 @@ export function FilesScreen({
       <FileRow
         item={item}
         uri={item.type === 'image' ? mediaUrl(mediaBase, deviceInfo, item.id) : ''}
+        thumb={item.type === 'image' ? mediaUrl(mediaBase, deviceInfo, item.id, { thumb: '1' }) : ''}
         danger={palette.danger}
         onOpen={openFile}
         onDelete={onDelete}

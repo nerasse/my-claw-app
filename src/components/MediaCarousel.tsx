@@ -27,6 +27,9 @@ export interface MediaItem {
   url: string;
   filename: string;
   sizeBytes?: number;
+  /** The server's display-sized preview (`?thumb=1`), drawn while the full picture loads. `url`
+   *  stays the original: the viewer zooms it and the download arrow saves it. */
+  thumb?: string;
   /** The server's own width/height, when it probed the file: the box is the picture's shape from
    *  the first frame, with no reflow when the bytes finally load. */
   ratio?: number;
@@ -99,7 +102,14 @@ export function mediaItemsOf(
     if (!url || att.deleted) continue;
     const ratio = att.width !== undefined && att.height !== undefined && att.height > 0 ? att.width / att.height : undefined;
     if (att.type === 'image') {
-      items.push({ url, filename: att.filename ?? 'image', sizeBytes: att.sizeBytes, ratio });
+      items.push({
+        url,
+        filename: att.filename ?? 'image',
+        sizeBytes: att.sizeBytes,
+        ratio,
+        // A local copy is already as fast as it gets; the server's preview is for its own copy.
+        thumb: att.uri || !remote ? undefined : mediaUrl(mediaBase, deviceInfo, att.id, { thumb: '1' }),
+      });
     } else if (att.type === 'video') {
       items.push({
         url,
@@ -132,7 +142,9 @@ export function MediaCarousel({
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
   const current = items[Math.min(index, items.length - 1)];
-  const ratio = useMediaRatio(current?.poster ?? current?.url, current?.ratio);
+  // The preview, not the original: `Image.getSize` fetches what it reads, and the ratio is the
+  // same on the display-sized JPEG.
+  const ratio = useMediaRatio(current?.poster ?? current?.thumb ?? current?.url, current?.ratio);
   const height = mediaHeight(width, ratio, CAROUSEL_MAX_HEIGHT);
   if (!current) return null;
 
@@ -150,7 +162,7 @@ export function MediaCarousel({
         accessibilityValue={many ? { text: `${index + 1} of ${items.length}` } : undefined}
       >
         <Image
-          source={{ uri: current.poster ?? current.url }}
+          source={{ uri: current.poster ?? current.thumb ?? current.url }}
           style={styles.media}
           resizeMode={current.poster ? 'cover' : 'contain'}
           accessibilityLabel={current.filename}

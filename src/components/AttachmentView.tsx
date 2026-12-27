@@ -26,7 +26,7 @@ export function AttachmentView({
   /** Routed to the same full-screen viewers as the file explorer. */
   onOpen?: (
     kind: ViewerKind,
-    target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind },
+    target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind; thumb?: string },
   ) => void;
   /** What the server heard, shown under its own recording. */
   transcript?: string;
@@ -41,18 +41,23 @@ export function AttachmentView({
   // the picture drew nowhere in the window that sent it (owner, 2026-12-05).
   const remote = mediaUrl(mediaBase, deviceInfo, att.id);
   const uri = att.uri || remote;
-  // Only pictures have a shape worth measuring; asking for a voice note's header would be a
-  // request for nothing.
-  const ratio = useMediaRatio(
-    att.type === 'image' || att.type === 'video' ? uri : undefined,
-    att.width !== undefined && att.height !== undefined && att.height > 0 ? att.width / att.height : undefined,
-  );
-  // The server generates a preview frame for videos; without one the stage would stay black
-  // until play. The thumbnail request is per-id, cached server-side after the first fetch.
+  // The server generates a preview for videos and a display-sized JPEG for pictures; the
+  // original stays what the viewer and the download arrow fetch. A tiny picture has no preview
+  // and the server answers the original under the same query, so both kinds can ask.
   const thumbUri =
-    att.type === 'video' && remote
+    (att.type === 'image' || att.type === 'video') && remote
       ? mediaUrl(mediaBase, deviceInfo, att.id, { thumb: '1' })
       : undefined;
+  // A local copy (a fresh take or pick) draws from disk; otherwise the thumbnail speaks first.
+  const previewUri = att.type === 'image' ? att.uri || thumbUri || uri : thumbUri;
+  // Only pictures have a shape worth measuring; asking for a voice note's header would be a
+  // request for nothing. The preview is measured, never the original: `Image.getSize` fetches
+  // what it measures, and measuring a multi-megabyte photo to learn its ratio was a full
+  // download on every attachment the server did not already size.
+  const ratio = useMediaRatio(
+    att.type === 'image' || att.type === 'video' ? previewUri || uri : undefined,
+    att.width !== undefined && att.height !== undefined && att.height > 0 ? att.width / att.height : undefined,
+  );
   const name = att.filename ?? att.type;
   // Everything reachable opens something: previews where there is one, a download card else.
   // A deleted attachment has nothing left to open.
@@ -60,7 +65,7 @@ export function AttachmentView({
   // A local preview has no server copy yet, so the viewer would have nothing to fetch.
   const open =
     onOpen && kind && remote
-      ? () => onOpen(kind, { url: remote, filename: name, sizeBytes: att.sizeBytes, kind: att.kind })
+      ? () => onOpen(kind, { url: remote, filename: name, sizeBytes: att.sizeBytes, kind: att.kind, ...(att.type === 'image' && thumbUri ? { thumb: thumbUri } : {}) })
       : undefined;
 
   // A voice note plays where it sits. Falling through to the chip would have named a file the
@@ -106,7 +111,7 @@ export function AttachmentView({
         >
           {att.type === 'image' ? (
             <Image
-              source={{ uri }}
+              source={{ uri: previewUri }}
               style={styles.media}
               resizeMode="contain"
               accessibilityLabel={name}

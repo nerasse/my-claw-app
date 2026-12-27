@@ -41,10 +41,18 @@ captures and say nothing about it.
 
 ## The full-screen gallery
 
-`ImageViewer` takes the run and the index that was tapped: a `pagingEnabled` `ScrollView` with one
-`ImageZoom` per page, the same pinch/double-tap as before, arrows for the same reason the carousel
-has them, and the name plus `3/5` in the top bar. A lone picture is a gallery of one, so the chat,
-the file explorer and the carousel all go through the same viewer.
+`ImageViewer` takes the run and the index that was tapped: a `pagingEnabled` `ScrollView` with
+the same pinch/double-tap as before, arrows for the same reason the carousel has them, and the
+name plus `3/5` in the top bar. A lone picture is a gallery of one, so the chat, the file
+explorer and the carousel all go through the same viewer.
+
+**Opening is instant.** Every picture of the run stands on its server preview (`?thumb=1`, a
+display-sized JPEG generated once; full frames for tiny files) the frame the viewer mounts, and
+the zoomable original is mounted only for the page on screen. Before, every page carried a full
+`ImageZoom` (a tap on one of five captures downloaded and decoded all five originals), and any
+picture above 2 MB was downloaded a *second* time through `cacheFile` behind a percent spinner
+even though the thread already had it. The original still takes over the current page when it
+lands, and the download arrow still saves the original, never the preview.
 
 **Zoom against paging.** At scale 1 the zoom view has nothing to pan and the pager takes the drag;
 once zoomed, the pan belongs to the picture. `@likashefqet/react-native-image-zoom` does not expose
@@ -77,7 +85,7 @@ being there.
 ## Files
 
 - `src/components/MediaCarousel.tsx` -- `MediaItem`, `useMediaRatio`, `mediaHeight`,
-  `mediaItemsOf`, `isCarouselMedia`, the carousel itself.
+  `mediaItemsOf`, `isCarouselMedia`, the carousel itself (`thumb` is the preview, `url` the original).
 - `src/components/AttachmentView.tsx` -- one picture, its own shape; chips unchanged.
 - `src/components/Bubble.tsx` -- the run grouping, and `onOpenMedia`.
 - `src/app/ImageViewer.tsx` -- the gallery (`images`, `index`), arrows, counter, the bars.

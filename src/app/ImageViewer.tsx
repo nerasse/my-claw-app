@@ -1,7 +1,7 @@
 import { ChevronIcon, CloseIcon } from '../components/icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StatusBar,
@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ImageZoom } from '@likashefqet/react-native-image-zoom';
-import { deviceBridge, useTransferProgress } from '../core/nativeBridge';
 import { pointerActivityProps, pointerHoverProps } from '../core/webProps';
 import { DownloadControl } from '../components/DownloadControl';
 import { FullscreenToggle, ViewerStage } from '../components/ViewerChrome';
@@ -23,13 +22,17 @@ import { font, space, useThemedStyles, type Palette } from '../theme';
 import { useDismissKeyboard } from '../core/keyboard';
 import { viewerControlsVisible, VIEWER_TICK_MS } from './viewerControls';
 
-/** Images at or above this size are downloaded to the cache with a progress overlay first. */
-const CACHE_THRESHOLD = 2 * 1024 * 1024;
-
 /**
  * Full-screen gallery: pinch to zoom, double-tap to toggle, swipe or arrow to the next picture of
  * the run, and a tap that pops the controls (name, counter and close cross on top, save at the
  * bottom). A lone picture is a gallery of one, so nothing has two behaviours.
+ *
+ * Opening is instant: the thread already holds the server's display-sized preview (`thumb`), so
+ * the picture is on screen the frame the viewer mounts. The original loads underneath and takes
+ * over when it lands; it is never a blocking download behind a spinner, and a picture above the
+ * old 2 MB threshold is no longer fetched a second time just to be shown. Only the page on
+ * screen gets a zoomable original -- mounting every picture of the run at full resolution was
+ * downloading and decoding the whole carousel on a single tap.
  *
  * Deliberately not a Modal. On Android a Modal is its own window, which sits outside the
  * app's GestureHandlerRootView, and gestures there are simply never recognised: no zoom, no
@@ -74,8 +77,6 @@ export function ImageViewer({
   const [at, setAt] = useState(Math.max(0, Math.min(index, images.length - 1)));
   const [controlsVisible, setControlsVisible] = useState(true);
   const [hovering, setHovering] = useState(false);
-  // null = not cached yet (or not needed); a string = local copy to render.
-  const [cacheUri, setCacheUri] = useState<string | null>(null);
   // Dense on web -- a mouse crossing the screen -- so it is a ref: no render per event.
   const lastActivityAt = useRef(Date.now());
   const pager = useRef<ScrollView>(null);
@@ -93,29 +94,6 @@ export function ImageViewer({
   const current = images[at];
   const url = current?.url ?? '';
   const filename = current?.filename ?? '';
-  const sizeBytes = current?.sizeBytes;
-
-  const needsCache = !!sizeBytes && sizeBytes >= CACHE_THRESHOLD;
-  const cacheId = needsCache ? `image-cache-${filename}` : null;
-  const cacheProgress = useTransferProgress(cacheId);
-
-  useEffect(() => {
-    if (!needsCache) return;
-    let cancelled = false;
-    setCacheUri(null);
-    deviceBridge
-      .cacheFile(url, filename, cacheId!)
-      .then(res => {
-        if (!cancelled) setCacheUri(res.uri);
-      })
-      .catch(() => {
-        // Fall back to the direct network fetch; the image just appears without progress.
-        if (!cancelled) setCacheUri('');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [cacheId, filename, needsCache, url]);
 
   const activity = useCallback((): void => {
     lastActivityAt.current = Date.now();
@@ -157,10 +135,6 @@ export function ImageViewer({
     setAt(Math.max(0, Math.min(images.length - 1, landed)));
   };
 
-  const percent = cacheProgress && cacheProgress.total > 0
-    ? Math.round((cacheProgress.bytes / cacheProgress.total) * 100)
-    : null;
-
   // Embedded, the bars stay: their idle-hide is the phone's full-screen convention, and a pane
   // whose controls vanish under a motionless mouse is a pane you have to wake up before using.
   const barsUp = embedded || controlsVisible;
@@ -190,39 +164,44 @@ export function ImageViewer({
       >
         {images.map((item, i) => (
           <View key={`${item.url}-${i}`} style={[styles.page, { width }]}>
-            {i === at && needsCache && cacheUri === null ? (
-              <View style={styles.image}>
-                {percent !== null ? (
-                  <View style={styles.cacheBox}>
-                    <ActivityIndicator color="#fff" />
-                    <Text style={styles.cacheText}>loading {percent}%</Text>
-                  </View>
-                ) : (
-                  <ActivityIndicator color="#fff" />
-                )}
-              </View>
+            {i === at ? (
+              <>
+                {item.thumb ? (
+                  <Image
+                    source={{ uri: item.thumb }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="contain"
+                  />
+                ) : null}
+                <ImageZoom
+                  uri={item.url}
+                  minScale={1}
+                  maxScale={6}
+                  doubleTapScale={3}
+                  isSingleTapEnabled
+                  isDoubleTapEnabled
+                  onSingleTap={() => {
+                    // Hiding them by hand is a decision, not idleness: the clock must not undo it one
+                    // tick later, so the countdown is reset instead of restarted.
+                    if (controlsVisible) {
+                      lastActivityAt.current = 0;
+                      setControlsVisible(false);
+                    } else {
+                      activity();
+                    }
+                  }}
+                  style={styles.image}
+                  resizeMode="contain"
+                />
+              </>
             ) : (
-              <ImageZoom
-                // Only the page on screen carries the cached copy; the others hold their network
-                // url, which is what they will be fetched from when they arrive.
-                uri={i === at ? cacheUri || item.url : item.url}
-                minScale={1}
-                maxScale={6}
-                doubleTapScale={3}
-                isSingleTapEnabled
-                isDoubleTapEnabled
-                onSingleTap={() => {
-                  // Hiding them by hand is a decision, not idleness: the clock must not undo it one
-                  // tick later, so the countdown is reset instead of restarted.
-                  if (controlsVisible) {
-                    lastActivityAt.current = 0;
-                    setControlsVisible(false);
-                  } else {
-                    activity();
-                  }
-                }}
+              // Pages off screen stand on their thumbnail; the original is mounted only when the
+              // page becomes current. Without a thumb (a local copy) the url is already local.
+              <Image
+                source={{ uri: item.thumb || item.url }}
                 style={styles.image}
                 resizeMode="contain"
+                accessibilityLabel={item.filename}
               />
             )}
           </View>
@@ -341,10 +320,4 @@ const createStyles = (_palette: Palette) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
-  cacheBox: {
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    gap: space.md,
-  },
-  cacheText: { color: '#cfd6e4', fontSize: font.body },
 });

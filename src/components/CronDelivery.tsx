@@ -49,7 +49,7 @@ export function CronDelivery({
   onOpenRun?: (threadId: string) => void;
   onOpenAttachment?: (
     kind: ViewerKind,
-    target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind },
+    target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind; thumb?: string },
   ) => void;
   onOpenMedia?: (items: MediaItem[], index: number) => void;
 }): React.JSX.Element {

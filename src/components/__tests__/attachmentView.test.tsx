@@ -46,9 +46,32 @@ function imageUris(tree: ReactTestRenderer.ReactTestRenderer): string[] {
 }
 
 describe('AttachmentView with a cookie session', () => {
-  it('renders an image from the plain media url', async () => {
+  it('renders an image from its server preview, never the full original', async () => {
+    // The bubble and the carousel draw the display-sized JPEG: the original is 3-8 MB and stays
+    // for the viewer (which zooms it) and the download arrow.
     const tree = await render({ id: 'abc', type: 'image', filename: 'shot.png' }, { deviceId: '', token: '' });
-    expect(imageUris(tree)).toEqual([`${BASE}/media/abc`]);
+    expect(imageUris(tree)).toEqual([`${BASE}/media/abc?thumb=1`]);
+  });
+
+  it('opens the viewer on the original, carrying the preview to draw first', async () => {
+    const opened: Array<{ url: string; thumb?: string }> = [];
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(
+        <AttachmentView
+          att={{ id: 'img', type: 'image', filename: 'shot.png' }}
+          mediaBase={BASE}
+          deviceInfo={{ deviceId: '', token: '' }}
+          onOpen={(_kind, target) => opened.push({ url: target.url, thumb: target.thumb })}
+        />,
+      );
+    });
+    const pressable = tree.root.findAll(node => typeof node.props?.onPress === 'function')[0];
+    if (!pressable) throw new Error('the picture is not pressable');
+    ReactTestRenderer.act(() => {
+      pressable.props.onPress();
+    });
+    expect(opened).toEqual([{ url: `${BASE}/media/img`, thumb: `${BASE}/media/img?thumb=1` }]);
   });
 
   it('gives a video its server thumbnail', async () => {
@@ -126,7 +149,7 @@ describe('AttachmentView with a cookie session', () => {
     // `??` read the empty string as a local copy, the media url was never used, and the picture
     // drew nowhere in the window that sent it until a reload (owner, 2026-12-05).
     const tree = await render({ id: 'abc', type: 'image', filename: 'shot.png', uri: '' }, { deviceId: '', token: '' });
-    expect(imageUris(tree)).toEqual([`${BASE}/media/abc`]);
+    expect(imageUris(tree)).toEqual([`${BASE}/media/abc?thumb=1`]);
   });
 
 
@@ -189,7 +212,7 @@ describe('AttachmentView: an attachment with nothing to draw', () => {
       { id: 'abc', type: 'image', filename: 'shot.png' },
       { deviceId: 'phone', token: 'secret-token', ticket: 'secret-ticket' },
     );
-    expect(imageUris(tree)).toEqual([`${BASE}/media/abc`]);
+    expect(imageUris(tree)).toEqual([`${BASE}/media/abc?thumb=1`]);
 
     const image = tree.root.findAllByType(Image)[0]!;
     ReactTestRenderer.act(() => {

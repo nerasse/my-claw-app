@@ -31,7 +31,7 @@ export function AttachmentList({
   deviceInfo: DeviceInfo | null;
   onOpen?: (
     kind: ViewerKind,
-    target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind },
+    target: { url: string; filename: string; sizeBytes?: number; kind?: FileKind; thumb?: string },
   ) => void;
   /** A run of pictures opens as one gallery, at the index that was tapped. */
   onOpenMedia?: (items: MediaItem[], index: number) => void;

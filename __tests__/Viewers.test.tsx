@@ -6,6 +6,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { StyleSheet } from 'react-native';
 import { ImageViewer } from '../src/app/ImageViewer';
+import { ImageZoom } from '@likashefqet/react-native-image-zoom';
 import { TextViewer } from '../src/app/TextViewer';
 
 const TOP = 40;
@@ -65,6 +66,41 @@ test('the text viewer starts below the status bar', async () => {
 
   const stage = flatten(views(tree)[0]!.props.style);
   expect(stage.top).toBe(TOP);
+
+  await ReactTestRenderer.act(async () => tree.unmount());
+});
+
+test('the gallery opens on the thumbnail and mounts only the current original', async () => {
+  // A run of five captures used to mount five full-resolution zoomable images on one tap: the
+  // whole carousel was downloaded and decoded before the tapped picture settled. The previews
+  // stand for every page, and the zoomable original exists only for the page on screen.
+  const images = [0, 1, 2].map(i => ({
+    url: `http://h/media/${i}`,
+    thumb: `http://h/media/${i}?thumb=1`,
+    filename: `shot-${i}.png`,
+  }));
+  const tree = await render(<ImageViewer images={images} index={1} onClose={() => {}} />);
+
+  const zoomables = tree.root.findAllByType(ImageZoom);
+  expect(zoomables).toHaveLength(1);
+  expect((zoomables[0]!.props as { uri?: string }).uri).toBe('http://h/media/1');
+
+  const previews = tree.root
+    .findAll(node => String(node.type) === 'Image')
+    .map(node => (node.props.source as { uri?: string }).uri);
+  expect(previews).toEqual([
+    'http://h/media/0?thumb=1',
+    'http://h/media/1?thumb=1',
+    'http://h/media/2?thumb=1',
+  ]);
+
+  // Stepping to the next page moves the zoomable original with it.
+  await ReactTestRenderer.act(async () => {
+    tree.root.findAll(node => node.props.accessibilityLabel === 'Next image')[0]!.props.onPress();
+  });
+  const after = tree.root.findAllByType(ImageZoom);
+  expect(after).toHaveLength(1);
+  expect((after[0]!.props as { uri?: string }).uri).toBe('http://h/media/2');
 
   await ReactTestRenderer.act(async () => tree.unmount());
 });
