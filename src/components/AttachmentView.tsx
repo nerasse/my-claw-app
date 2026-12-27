@@ -35,6 +35,10 @@ export function AttachmentView({
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const [failed, setFailed] = useState(false);
+  // A preview that cannot be drawn falls back to the original before giving up: a server ahead
+  // of the app answers ?thumb=1 for pictures with 404, and a chip for a picture that is right
+  // there reads as a lost attachment. Keyed on the preview URI so a new attachment retries.
+  const [brokenPreview, setBrokenPreview] = useState<string | null>(null);
   const [stageWidth, setStageWidth] = useState(0);
   // The local copy where there is one, the server's where there is not. An empty uri is the
   // shape a draft synced from another window used to carry: `??` read it as a local copy and
@@ -50,6 +54,7 @@ export function AttachmentView({
       : undefined;
   // A local copy (a fresh take or pick) draws from disk; otherwise the thumbnail speaks first.
   const previewUri = att.type === 'image' ? att.uri || thumbUri || uri : thumbUri;
+  const previewBroken = brokenPreview !== null && brokenPreview === previewUri;
   // Only pictures have a shape worth measuring; asking for a voice note's header would be a
   // request for nothing. The preview is measured, never the original: `Image.getSize` fetches
   // what it measures, and measuring a multi-megabyte photo to learn its ratio was a full
@@ -111,11 +116,17 @@ export function AttachmentView({
         >
           {att.type === 'image' ? (
             <Image
-              source={{ uri: previewUri }}
+              source={{ uri: previewBroken ? uri : previewUri }}
               style={styles.media}
               resizeMode="contain"
               accessibilityLabel={name}
-              onError={reportFailed}
+              onError={() => {
+                if (att.type === 'image' && !previewBroken && previewUri && previewUri !== uri) {
+                  setBrokenPreview(previewUri);
+                  return;
+                }
+                reportFailed();
+              }}
             />
           ) : (
             <>

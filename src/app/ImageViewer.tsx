@@ -77,6 +77,11 @@ export function ImageViewer({
   const [at, setAt] = useState(Math.max(0, Math.min(index, images.length - 1)));
   const [controlsVisible, setControlsVisible] = useState(true);
   const [hovering, setHovering] = useState(false);
+  // Previews that failed to draw for a page off screen: the original takes their place, so a
+  // server without picture previews still lets the run be browsed instead of showing blanks.
+  const [brokenThumbs, setBrokenThumbs] = useState<ReadonlySet<string>>(() => new Set());
+  const thumbOf = (item: MediaItem): string | undefined =>
+    item.thumb && !brokenThumbs.has(item.thumb) ? item.thumb : undefined;
   // Dense on web -- a mouse crossing the screen -- so it is a ref: no render per event.
   const lastActivityAt = useRef(Date.now());
   const pager = useRef<ScrollView>(null);
@@ -166,9 +171,9 @@ export function ImageViewer({
           <View key={`${item.url}-${i}`} style={[styles.page, { width }]}>
             {i === at ? (
               <>
-                {item.thumb ? (
+                {thumbOf(item) ? (
                   <Image
-                    source={{ uri: item.thumb }}
+                    source={{ uri: thumbOf(item) }}
                     style={StyleSheet.absoluteFill}
                     resizeMode="contain"
                   />
@@ -196,12 +201,17 @@ export function ImageViewer({
               </>
             ) : (
               // Pages off screen stand on their thumbnail; the original is mounted only when the
-              // page becomes current. Without a thumb (a local copy) the url is already local.
+              // page becomes current. Without a thumb (a local copy) the url is already local,
+              // and a thumb that failed falls back to the original rather than a blank page.
               <Image
-                source={{ uri: item.thumb || item.url }}
+                source={{ uri: thumbOf(item) ?? item.url }}
                 style={styles.image}
                 resizeMode="contain"
                 accessibilityLabel={item.filename}
+                onError={() => {
+                  if (!item.thumb || brokenThumbs.has(item.thumb)) return;
+                  setBrokenThumbs(previous => new Set(previous).add(item.thumb!));
+                }}
               />
             )}
           </View>

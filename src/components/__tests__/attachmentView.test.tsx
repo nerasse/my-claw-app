@@ -153,6 +153,23 @@ describe('AttachmentView with a cookie session', () => {
   });
 
 
+  it('falls back to the original when the preview cannot be drawn', async () => {
+    // A server ahead of the app, or a lost thumb: the picture still has to show. Only when the
+    // original fails too does the attachment become a chip and a diagnostic.
+    const tree = await render({ id: 'img', type: 'image', filename: 'shot.png' }, { deviceId: '', token: '' });
+    expect(imageUris(tree)).toEqual([`${BASE}/media/img?thumb=1`]);
+
+    ReactTestRenderer.act(() => {
+      (tree.root.findAllByType(Image)[0]!.props as { onError: () => void }).onError();
+    });
+    expect(imageUris(tree)).toEqual([`${BASE}/media/img`]);
+
+    ReactTestRenderer.act(() => {
+      (tree.root.findAllByType(Image)[0]!.props as { onError: () => void }).onError();
+    });
+    expect(imageUris(tree)).toEqual([]);
+  });
+
   it('renders a voice note from the server when the chip had no local uri', async () => {
     // A recording staged on one device and sent from another -- or after a restart, through the
     // draft sync -- reaches the bubble with no local copy. The empty uri the restored chip used
@@ -217,6 +234,11 @@ describe('AttachmentView: an attachment with nothing to draw', () => {
     const image = tree.root.findAllByType(Image)[0]!;
     ReactTestRenderer.act(() => {
       (image.props as { onError: () => void }).onError();
+    });
+    // The preview's failure retries the original; the original's failure is the end of it.
+    const original = tree.root.findAllByType(Image)[0]!;
+    ReactTestRenderer.act(() => {
+      (original.props as { onError: () => void }).onError();
     });
 
     // The stage is gone: no id left to fetch, so no second request and no empty box.

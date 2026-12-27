@@ -10,7 +10,7 @@
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Text } from 'react-native';
+import { Image, Text } from 'react-native';
 import { Bubble } from '../Bubble';
 import {
   CAROUSEL_MAX_HEIGHT,
@@ -90,6 +90,18 @@ describe('the carousel', () => {
       byLabel(tree, 'Open attachment shot-1.png')[0]!.props.onPress();
     });
     expect(opened).toEqual([1]);
+  });
+
+  it('falls back to the original when a picture preview cannot be drawn', async () => {
+    const pics: MediaItem[] = [{ url: 'http://h/media/0', thumb: 'http://h/media/0?thumb=1', filename: 'shot.png' }];
+    const tree = await render(<MediaCarousel items={pics} onOpen={() => {}} />);
+    const source = (node: ReactTestRenderer.ReactTestInstance) => (node.props.source as { uri?: string }).uri;
+    expect(source(tree.root.findAllByType(Image)[0]!)).toBe('http://h/media/0?thumb=1');
+
+    await ReactTestRenderer.act(async () => {
+      (tree.root.findAllByType(Image)[0]!.props as { onError: () => void }).onError();
+    });
+    expect(source(tree.root.findAllByType(Image)[0]!)).toBe('http://h/media/0');
   });
 
   it('is not a carousel when there is only one picture', async () => {

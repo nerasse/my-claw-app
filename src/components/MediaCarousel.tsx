@@ -141,10 +141,14 @@ export function MediaCarousel({
   const styles = useThemedStyles(createStyles);
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
+  // The thumb of a picture that could not be drawn: the original takes over for it, so a server
+  // without picture previews (or a lost thumb) leaves a picture, never an empty stage.
+  const [brokenThumb, setBrokenThumb] = useState<string | null>(null);
   const current = items[Math.min(index, items.length - 1)];
+  const thumb = current?.thumb && current.thumb !== brokenThumb ? current.thumb : undefined;
   // The preview, not the original: `Image.getSize` fetches what it reads, and the ratio is the
   // same on the display-sized JPEG.
-  const ratio = useMediaRatio(current?.poster ?? current?.thumb ?? current?.url, current?.ratio);
+  const ratio = useMediaRatio(current?.poster ?? thumb ?? current?.url, current?.ratio);
   const height = mediaHeight(width, ratio, CAROUSEL_MAX_HEIGHT);
   if (!current) return null;
 
@@ -162,10 +166,13 @@ export function MediaCarousel({
         accessibilityValue={many ? { text: `${index + 1} of ${items.length}` } : undefined}
       >
         <Image
-          source={{ uri: current.poster ?? current.thumb ?? current.url }}
+          source={{ uri: current.poster ?? thumb ?? current.url }}
           style={styles.media}
           resizeMode={current.poster ? 'cover' : 'contain'}
           accessibilityLabel={current.filename}
+          onError={() => {
+            if (current.thumb && current.thumb !== brokenThumb) setBrokenThumb(current.thumb);
+          }}
         />
         {current.video ? (
           <View style={styles.play} pointerEvents="none">

@@ -41,6 +41,9 @@ const FileRow = React.memo(function FileRowView({
   onDelete: (item: SessionFileMeta) => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
+  // A row's preview that fails falls back to the file itself, like the bubble's picture does.
+  const [brokenThumb, setBrokenThumb] = useState<string | null>(null);
+  const preview = thumb && thumb !== brokenThumb ? thumb : uri;
   return (
     <View style={styles.row}>
       <Pressable
@@ -49,7 +52,15 @@ const FileRow = React.memo(function FileRowView({
         accessibilityRole="button"
         accessibilityLabel={`Open file ${item.filename}`}>
         {uri ? (
-          <Image source={{ uri: thumb || uri }} style={styles.thumb} resizeMode="cover" accessibilityLabel={item.filename} />
+          <Image
+            source={{ uri: preview }}
+            style={styles.thumb}
+            resizeMode="cover"
+            accessibilityLabel={item.filename}
+            onError={() => {
+              if (thumb && thumb !== brokenThumb) setBrokenThumb(thumb);
+            }}
+          />
         ) : (
           <View style={[styles.thumb, styles.thumbLabel]}>
             <Text style={styles.thumbLabelText}>{TYPE_LABEL[item.type]}</Text>

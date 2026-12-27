@@ -94,6 +94,20 @@ test('the gallery opens on the thumbnail and mounts only the current original', 
     'http://h/media/2?thumb=1',
   ]);
 
+  // A thumbnail that fails to draw on an off-screen page falls back to that page's original.
+  const offscreen = tree.root.findAll(node => String(node.type) === 'Image')[0]!;
+  await ReactTestRenderer.act(async () => {
+    (offscreen.props as { onError: () => void }).onError();
+  });
+  const previewsAfter = tree.root
+    .findAll(node => String(node.type) === 'Image')
+    .map(node => (node.props.source as { uri?: string }).uri);
+  expect(previewsAfter).toEqual([
+    'http://h/media/0',
+    'http://h/media/1?thumb=1',
+    'http://h/media/2?thumb=1',
+  ]);
+
   // Stepping to the next page moves the zoomable original with it.
   await ReactTestRenderer.act(async () => {
     tree.root.findAll(node => node.props.accessibilityLabel === 'Next image')[0]!.props.onPress();
