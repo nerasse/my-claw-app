@@ -652,6 +652,47 @@ test('a new job opens in custom mode with the default every-24h schedule', async
   await unmount(tree);
 });
 
+test('a starter replaces the displayed schedule and keeps the rest of the draft until Save', async () => {
+  const tree = await renderApp();
+  await openJobs(tree);
+  await pressLabel(tree, 'Add job');
+  await pressLabel(tree, 'Job Paused');
+  await pressLabel(tree, 'Schedule mode Repeat');
+  await pressLabel(tree, 'Job examples');
+  await pressLabel(tree, 'Weekly plan');
+  await typeInto(tree, 'What to track', 'Project milestones');
+  await pressLabel(tree, 'Fill in draft');
+
+  expect(labelsOf(tree)).not.toContain('Job examples');
+  expect(tree.root.find(node => node.props.accessibilityLabel === 'Job schedule').props.value).toBe('every 7d');
+  expect(sentOfType('jobs.save')).toHaveLength(0);
+  await pressLabel(tree, 'Save job');
+  expect(sentOfType('jobs.save')).toEqual([expect.objectContaining({
+    name: 'Weekly plan · Project milestones',
+    prompt: expect.stringContaining('Project milestones'),
+    schedule: 'every 7d',
+    enabled: false,
+  })]);
+  await unmount(tree);
+});
+
+test('a repeat preset can replace a starter interval without another field edit', async () => {
+  const tree = await renderApp();
+  await openJobs(tree);
+  await pressLabel(tree, 'Add job');
+  await pressLabel(tree, 'Job examples');
+  await pressLabel(tree, 'Price watch');
+  await typeInto(tree, 'What to track', 'Headphones under €100');
+  await pressLabel(tree, 'Every 6 hours');
+  await pressLabel(tree, 'Fill in draft');
+  expect(tree.root.find(node => node.props.accessibilityLabel === 'Job schedule').props.value).toBe('every 6h');
+  await pressLabel(tree, 'Schedule mode Repeat');
+  await pressLabel(tree, 'Preset Weekly');
+  await pressLabel(tree, 'Save job');
+  expect(sentOfType('jobs.save')[0]).toMatchObject({ schedule: '0 0 * * 1' });
+  await unmount(tree);
+});
+
 test('once mode turns the schedule into an ISO timestamp from the native pickers', async () => {
   const tree = await renderApp();
   await openJobs(tree);
