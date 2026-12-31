@@ -47,10 +47,12 @@ export function ScheduleEditor({
   onChange: (schedule: string) => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
-  const [mode, setMode] = useState<Mode>(() => modeOf(value));
+  // Keep raw text editable as it becomes valid. A starter can replace the whole
+  // schedule from outside this component, so the draft owns the displayed value.
+  const [custom, setCustom] = useState(false);
+  const mode = custom ? 'custom' : modeOf(value);
   const [onceDate, setOnceDate] = useState<Date>(() => dateFromIso(value) ?? defaultOnceDate());
   const [tokens, setTokens] = useState<string[]>(() => cronTokens(value) ?? [...DAILY_TOKENS]);
-  const [customText, setCustomText] = useState(value);
   /** Which native picker is up (Android renders it as a dialog on mount). */
   const [picking, setPicking] = useState<'date' | 'time' | null>(null);
   /** The field row whose value chips are expanded, if any. */
@@ -77,21 +79,21 @@ export function ScheduleEditor({
     // The live value moves with the user: a cron typed in custom survives the switch to the
     // menu, a one-shot date opens the once view, and a cron the menus cannot express yet can
     // always fall back to custom with the raw string.
-    const live = mode === 'once' ? localIsoString(onceDate) : mode === 'repeat' ? cronFromTokens(tokens) : customText;
     if (next === 'once') {
-      const parsed = dateFromIso(live);
+      const parsed = dateFromIso(value);
       if (parsed) setOnceDate(parsed);
+      else commitOnce(onceDate);
     } else if (next === 'repeat') {
-      const parsed = cronTokens(live);
+      const parsed = cronTokens(value);
       if (parsed) setTokens(parsed);
+      else commitTokens(tokens);
     }
-    setCustomText(live);
-    setMode(next);
+    setCustom(next === 'custom');
     setPicking(null);
     setOpenField(null);
   };
 
-  const invalid = mode === 'custom' && scheduleInvalid(customText);
+  const invalid = mode === 'custom' && scheduleInvalid(value);
   const expr = cronFromTokens(tokens);
 
   const chip = (active: boolean): object => [styles.chip, active ? styles.chipActive : styles.chipIdle];
@@ -158,7 +160,7 @@ export function ScheduleEditor({
             {CRON_PRESETS.map(preset => (
               <Pressable
                 key={preset.expr}
-                onPress={() => setTokens(cronTokens(preset.expr) ?? [...DAILY_TOKENS])}
+                onPress={() => commitTokens(cronTokens(preset.expr) ?? [...DAILY_TOKENS])}
                 style={chip(expr === preset.expr)}
                 accessibilityRole="button"
                 accessibilityLabel={`Preset ${preset.label}`}
@@ -255,9 +257,9 @@ export function ScheduleEditor({
         <View>
           <TextInput
             style={[styles.input, invalid ? styles.inputInvalid : null]}
-            value={customText}
+            value={value}
             onChangeText={text => {
-              setCustomText(text);
+              setCustom(true);
               onChange(text);
             }}
             placeholder="every 24h · 0 9 * * 1 · 2026-08-09T09:00"
