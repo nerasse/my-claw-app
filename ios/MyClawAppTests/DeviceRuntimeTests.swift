@@ -56,4 +56,25 @@ import MyClawNativeAdapters
       XCTAssertLessThan(reset, open, "The startup reset must precede notification routing, otherwise it erases the requested conversation")
     }
   }
+
+  func testSavingThePairedSocketKeepsItConnectedUntilTheServerChanges() throws {
+    let address = try pairedFixture()
+    try preservingNotificationCallbacks {
+      let runtime = DeviceRuntime(emit: { _, _ in })
+      let preferences = runtime.prefs()
+      defer {
+        runtime.shutdown()
+        UserDefaults.standard.set(preferences, forKey: "MyClaw.preferences")
+      }
+      let socket = address.replacingOccurrences(of: "http://", with: "ws://") + "/my-claw-app"
+      try runtime.connect(socket)
+      XCTAssertEqual(runtime.state, "connecting")
+      try runtime.setPreference("serverUrl", value: socket)
+      XCTAssertEqual(runtime.state, "connecting")
+      XCTAssertEqual(try runtime.identity()["origin"], address)
+      try runtime.setPreference("serverUrl", value: "https://other.invalid")
+      XCTAssertEqual(runtime.state, "disconnected")
+      XCTAssertNil(try runtime.identity()["origin"])
+    }
+  }
 }
