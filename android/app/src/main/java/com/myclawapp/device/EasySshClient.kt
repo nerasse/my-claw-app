@@ -153,13 +153,18 @@ internal class EasySshClient(private val deadline: ScheduledExecutorService) {
       channel.connect(15000)
       val out = ByteArrayOutputStream()
       val buf = ByteArray(1024)
-      while (true) {
-        val n = stream.read(buf)
-        if (n < 0) break
-        require(out.size() + n <= 2048)
-        out.write(buf, 0, n)
+      try {
+        while (true) {
+          val n = stream.read(buf)
+          if (n < 0) break
+          if (out.size() + n > 2048) throw SetupFailure("OUTPUT")
+          out.write(buf, 0, n)
+        }
+        while (ssh.isConnected && !channel.isClosed && !timeout.isDone) Thread.sleep(25)
+      } catch (e: java.io.IOException) {
+        // The deadline disconnects the session under a blocked read; report the timeout.
+        if (!timeout.isDone) throw e
       }
-      while (ssh.isConnected && !channel.isClosed && !timeout.isDone) Thread.sleep(25)
       if (timeout.isDone) throw SetupFailure("TIMEOUT")
       if (channel.exitStatus != 0) throw SetupFailure("EXIT_" + channel.exitStatus)
       return out.toString("UTF-8").trim()

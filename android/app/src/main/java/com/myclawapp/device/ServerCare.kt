@@ -61,6 +61,11 @@ internal class ServerCare(private val context: ReactApplicationContext, private 
   }
 
   fun enroll(ssh: Session, root: Boolean, profile: String, domain: String, fingerprint: String): Boolean {
+    // A record left by another server on this profile is stale, not a running enrollment.
+    val stored = DeviceCredentials.maintenance(context, profile)
+    if (stored != null && runCatching { JSONObject(stored).optString("domain") }.getOrNull() != domain) {
+      DeviceCredentials.clearMaintenance(context, profile)
+    }
     require(DeviceCredentials.maintenance(context, profile) == null)
     val pair = KeyPair.genKeyPair(JSch(), KeyPair.RSA, 3072)
     val record = JSONObject().put("domain", domain).put("port", ssh.port).put("fingerprint", fingerprint)

@@ -83,6 +83,7 @@ const hints: Record<string, string> = {
   EXIT_36: 'The HTTPS check failed. Verify the address and public access to TCP ports 80 and 443.',
   EXIT_37: 'MyClaw is already paired. On a connected device, open Settings, Devices, Add a device. Join with that invitation.',
   KEY: 'The server key changed. Verify its identity with your provider before trying again.',
+  OUTPUT: 'The server returned more output than expected. Check its state before trying again.',
   PLATFORM: 'Use a new Debian 13 or Ubuntu 24.04 x86-64 server with systemd and Python 3.',
   PRIVILEGE: 'Use root or an administrator with passwordless sudo.',
   PROBE: 'No SSH host key was received. Check the address, port and host key type.',

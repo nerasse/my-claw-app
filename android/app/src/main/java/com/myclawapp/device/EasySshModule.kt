@@ -35,6 +35,7 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
   private val client = EasySshClient(deadline)
   private val care = ServerCare(context, client)
   @Volatile private var afterPairing: Pending? = null
+  @Volatile private var protectionLost: String? = null
   @Volatile private var opened: Pending? = null
   @Volatile private var active: Session? = null
 
@@ -134,13 +135,17 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       if (opts.hasKey("protect") && opts.getBoolean("protect")) {
         require(item.review.contains("-fresh-") && item.profile == DeviceCredentials.active(context))
         afterPairing?.connection?.disconnect()
+        protectionLost = null
         afterPairing = item
         executor.schedule({
           if (afterPairing === item) {
             afterPairing = null
+            protectionLost = item.domain
             item.connection.disconnect()
           }
         }, 75, TimeUnit.SECONDS)
+      } else {
+        protectionLost = null
       }
       // Take an optional reading after the images have been installed. Do not retain
       // an administrator connection for the welcome screen or delay recovery enrollment.
@@ -160,7 +165,13 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
   }
 
   @ReactMethod fun afterPair(url: String, promise: Promise) = enter(promise) {
-    val item = afterPairing ?: return@enter null
+    val item = afterPairing
+    if (item == null) {
+      // The handoff window closed before the phone paired: tell it protection was not applied.
+      val lost = protectionLost
+      protectionLost = null
+      return@enter if (lost != null && url == "wss://" + lost + "/my-claw-app") false else null
+    }
     afterPairing = null
     active = item.connection
     try {

@@ -59,7 +59,9 @@ export function GuidedSetup({ backHandle, onAdvanced, onLater, onChat, hasThread
   }, [ready, paused, editing, instructions.status, instructions.entries]);
   useImperativeHandle(backHandle, () => () => {
     if (childBack.current) return childBack.current();
-    onLater();
+    // A Back pressed while the automatic check runs is not the explicit "later": recording
+    // it would skip the guide on every future launch.
+    if (!loading) onLater();
   });
 
   if (answered && !ready) {
