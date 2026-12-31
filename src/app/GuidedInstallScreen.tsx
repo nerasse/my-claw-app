@@ -66,6 +66,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
   const [form, setForm] = useState<ServerForm>({ host: '', port: '22', user: 'root', domain: '' });
   const [identity, setIdentity] = useState<HostIdentity>();
   const [review, setReview] = useState<Inspection>();
+  const [protect, setProtect] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<Operation>();
   const password = useRef('');
@@ -78,11 +79,13 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
   const release = React.useCallback(() => {
     const session = pending.current;
     pending.current = '';
+    const started = pairingStarted.current;
+    pairingStarted.current = false;
+    // On success AppShell owns the pending protection handoff. Otherwise close
+    // the administrator session even if the install itself already completed.
+    if (started && pairingStatus().phase === 'granted') return;
     if (session) installer.close({ session }).catch(() => {});
-    if (pairingStarted.current) {
-      pairingStarted.current = false;
-      if (pairingStatus().phase !== 'granted') cancelPairing();
-    }
+    if (started) cancelPairing();
   }, [installer]);
 
   useEffect(() => () => {
@@ -151,13 +154,14 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
         pending.current = plan.session;
         if (signal.aborted) return release();
         if (!plan.session) throw new Error();
+        setProtect(false);
         setReview(plan);
         setPage('review');
       } else {
         const session = pending.current;
         if (!session || review?.session !== session) throw new Error();
-        const result = await installer.apply({ session });
-        pending.current = '';
+        const result = await installer.apply(protect ? { session, protect: true } : { session });
+        if (!protect) pending.current = '';
         if (signal.aborted) return;
         const code = installClaim(result.url, target.domain);
         if (!code) throw new Error();
@@ -277,6 +281,27 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
             <Text style={styles.hint}>Build and start MyClaw and Chromium in separate containers with persistent storage.</Text>
             <Text style={styles.hint}>Expose https://{target.domain} on port 443 and certificate validation on port 80. The certificate will publicly identify this address.</Text>
             <Text style={styles.hint}>Pair this phone automatically. You pay for the VPS and any AI services you choose.</Text>
+            {installer.management && review.mode === 'fresh' && (
+              <View style={styles.card}>
+                <Text style={styles.title}>Protect this VPS after pairing</Text>
+                <Text style={styles.hint}>
+                  Create a console administrator and a restricted maintenance key on this phone. Enable security
+                  updates and nightly encrypted backups. Backups briefly interrupt MyClaw.
+                </Text>
+                <Text style={styles.hint}>
+                  Have your provider’s virtual screen or serial console ready. An SSH terminal cannot verify recovery.
+                  After you save and test recovery access, disable root
+                  and password SSH and allow incoming SSH, HTTP and HTTPS through the host firewall.
+                </Text>
+                <Pressable accessibilityRole="checkbox" accessibilityLabel="Protect my VPS"
+                  accessibilityState={{ checked: protect }} onPress={() => setProtect(value => !value)}
+                  style={[styles.button, !protect && styles.outline]}>
+                  <Text style={[styles.buttonText, !protect && styles.outlineText]}>
+                    {protect ? 'Protection selected' : 'Enable optional protection'}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
             <Text style={styles.hint}>
               By continuing you agree to the{' '}
               <Text accessibilityRole="link" style={styles.link}

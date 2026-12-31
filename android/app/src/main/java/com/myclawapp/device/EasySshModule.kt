@@ -20,10 +20,12 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
 
   override fun getConstants(): Map<String, Any> {
     val files = try { context.assets.list("easy")?.toSet().orEmpty() } catch (_: Exception) { emptySet() }
-    return mapOf("available" to files.containsAll(listOf("check.sh", "receive.sh", "myclaw-easy.bin")))
+    return mapOf("available" to files.containsAll(listOf("check.sh", "receive.sh", "myclaw-easy.bin")),
+      "management" to true)
   }
 
-  private class Pending(val connection: Session, val domain: String, val review: String, val root: Boolean) {
+  private class Pending(val connection: Session, val domain: String, val review: String, val root: Boolean,
+                        val fingerprint: String, val profile: String) {
     val handle = UUID.randomUUID().toString()
     val expires = SystemClock.elapsedRealtime() + TimeUnit.MINUTES.toMillis(5)
   }
@@ -31,6 +33,8 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
   private val executor = ScheduledThreadPoolExecutor(1)
   private val deadline = ScheduledThreadPoolExecutor(1)
   private val client = EasySshClient(deadline)
+  private val care = ServerCare(context, client)
+  @Volatile private var afterPairing: Pending? = null
   @Volatile private var opened: Pending? = null
   @Volatile private var active: Session? = null
 
@@ -73,7 +77,8 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
         throw SetupFailure(code ?: "CHECK")
       }
       val (distro, mode, driver, memory, disk) = ok.destructured
-      val item = Pending(ssh, domain, listOf(distro, mode, driver).joinToString("-"), root)
+      val item = Pending(ssh, domain, listOf(distro, mode, driver).joinToString("-"), root,
+        requireNotNull(opts.getString("fingerprint")), DeviceCredentials.active(context))
       opened = item
       executor.schedule({
         if (opened === item) {
@@ -126,24 +131,58 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
         throw SetupFailure("CLAIM")
       }
       if (client.ipv4(item.domain) != item.connection.host) throw SetupFailure("ADDRESS")
+      if (opts.hasKey("protect") && opts.getBoolean("protect")) {
+        require(item.review.contains("-fresh-") && item.profile == DeviceCredentials.active(context))
+        afterPairing?.connection?.disconnect()
+        afterPairing = item
+        executor.schedule({
+          if (afterPairing === item) {
+            afterPairing = null
+            item.connection.disconnect()
+          }
+        }, 75, TimeUnit.SECONDS)
+      }
       Arguments.createMap().apply { putString("url", url) }
     } finally {
       active = null
-      item.connection.disconnect()
+      if (afterPairing !== item) item.connection.disconnect()
       activity?.runOnUiThread { if (reset) activity.window.clearFlags(flag) }
     }
   }
 
-  @ReactMethod fun close(opts: ReadableMap, promise: Promise) = enter(promise) {
-    val item = opened
-    if (item != null && item.handle == opts.getString("session")) {
-      opened = null
+  @ReactMethod fun afterPair(url: String, promise: Promise) = enter(promise) {
+    val item = afterPairing ?: return@enter null
+    afterPairing = null
+    active = item.connection
+    try {
+      require(item.profile == DeviceCredentials.active(context) && url == "wss://" + item.domain + "/my-claw-app")
+      care.enroll(item.connection, item.root, item.profile, item.domain, item.fingerprint)
+    } finally {
       item.connection.disconnect()
+      active = null
+    }
+  }
+
+  @ReactMethod fun manage(url: String, action: String, promise: Promise) = enter(promise) {
+    care.manage(url, action)
+  }
+
+  @ReactMethod fun close(opts: ReadableMap, promise: Promise) = enter(promise) {
+    val handle = opts.getString("session")
+    opened?.takeIf { it.handle == handle }?.let {
+      opened = null
+      it.connection.disconnect()
+    }
+    afterPairing?.takeIf { it.handle == handle }?.let {
+      afterPairing = null
+      it.connection.disconnect()
     }
     null
   }
 
   override fun invalidate() {
+    afterPairing?.connection?.disconnect()
+    afterPairing = null
     active?.disconnect()
     opened?.connection?.disconnect()
     opened = null
