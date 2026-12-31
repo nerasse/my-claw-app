@@ -25,6 +25,14 @@ Settings                                   search: "voix", "clé", "thème"...
    └─ Advanced         connection state · this device (id, token) · diagnostics · raw config · get started
 ```
 
+## First model
+
+When the server has no provider, **Get started → Pick a model** opens the same
+choices as **Models → +**. Choose an available plan to sign in, or choose a
+service such as **OpenCode Go** and paste its API key. The preset fills in the
+address. **Custom** remains available for another compatible endpoint. Once
+a provider exists, **Pick a model** opens the default model picker directly.
+
 ## Guided profile
 
 On a new server, **Get started → Personalize MyClaw** follows the model choice. Return
@@ -52,7 +60,7 @@ to setup to refresh the list and check the server before retrying.
 `PARENT` in `src/app/settingsPages.ts` says where Back goes from a page whose parent never
 changes; the page's own Back and the back cascade (`backCascade.ts`) both read it, so they cannot
 disagree. The pages reached from more than one place keep their own rule in the cascade: the
-model picker (`modelPickerFrom`), a workspace (`workspaceFrom`), an instruction
+model picker (`modelPickerFrom`), provider chooser (`providerAddFrom`), a workspace (`workspaceFrom`), an instruction
 (`instructionBack`), and the setup (`setupFrom`: the index banner, or Advanced).
 
 ## The search

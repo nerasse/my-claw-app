@@ -609,6 +609,7 @@ export function AppShell(): React.JSX.Element {
   const [modelPickerFrom, setModelPickerFrom] = useState<'setup' | 'account' | null>(null);
   /** The get started opens Devices on its invitation, and Back returns to it. */
   const [devicesFrom, setDevicesFrom] = useState<'index' | 'setup'>('index');
+  const [providerAddFrom, setProviderAddFrom] = useState<'models' | 'setup'>('models');
   // The setup is reached from the banner on the index while it is unfinished, from Advanced after.
   const [setupFrom, setSetupFrom] = useState<'index' | 'advanced'>('index');
   // The subscription the account page shows (docs: subscription-accounts in the server repo).
@@ -1314,10 +1315,10 @@ export function AppShell(): React.JSX.Element {
    * back as its parent (`reopenPage`), because the draft it held is gone with it.
    */
   const openSettings = useCallback(() => {
-    setSettingsPage(page => reopenPage(page));
+    setSettingsPage(page => reopenPage(page, providerAddFrom));
     rightPane.show('settings');
     setAutoFocusHero(false);
-  }, []);
+  }, [providerAddFrom]);
 
   /**
    * The connection badge opens where the connection lives: the Servers page, not the settings
@@ -1979,6 +1980,7 @@ export function AppShell(): React.JSX.Element {
         modelPickerFrom,
         setupFrom,
         devicesFrom,
+        providerAddFrom,
         accountFrom,
         setLayerTarget,
         archivesOpen,
@@ -2025,6 +2027,7 @@ export function AppShell(): React.JSX.Element {
       modelPickerFrom,
       setupFrom,
       devicesFrom,
+      providerAddFrom,
       accountFrom,
       workspacePicker,
       jobSessions,
@@ -4196,6 +4199,10 @@ export function AppShell(): React.JSX.Element {
       onNewAgent={() => setSettingsPage('newagent')}
     />
   );
+  function openProviderAdd(from: 'models' | 'setup') {
+    setProviderAddFrom(from);
+    setSettingsPage('provider-add');
+  }
   const modelsPage = (
     <ModelsScreen
       config={agentsConfig}
@@ -4219,7 +4226,7 @@ export function AppShell(): React.JSX.Element {
       onSetRetry={enabled => connection.send(encodeAgentsRetrySet(enabled)).catch(() => {})}
       onOpenContextCap={() => openDefaultCapEditor()}
       onOpenTags={() => setSettingsPage('tags')}
-      onNewProvider={() => setSettingsPage('provider-add')}
+      onNewProvider={() => openProviderAdd('models')}
       onOpenProvider={key => {
         setSelectedProvider(key);
         setSettingsPage('provider');
@@ -4665,6 +4672,7 @@ export function AppShell(): React.JSX.Element {
       onEditProfile={file => openInstruction('default', file, 'setup')}
       onOpen={step => {
         if (step.key === 'profile') openInstruction('default', 'USER.md', 'setup');
+        else if (step.page === 'provider-add') openProviderAdd('setup');
         else if (step.page === 'model-picker') {
           setAgentPicker(pickerStart);
           setAgentModelFor('global');
@@ -5170,7 +5178,8 @@ export function AppShell(): React.JSX.Element {
               )
             ) : settingsPage === 'provider-add' ? (
               <ProviderAddScreen
-                onBack={() => setSettingsPage(parentOf('provider-add'))}
+                fromSetup={providerAddFrom === 'setup'}
+                onBack={() => setSettingsPage(providerAddFrom)}
                 onPlan={kind => setAccountPrompt({ mode: 'add', kind })}
                 onService={service => {
                   setProviderBusy(false);

@@ -79,7 +79,6 @@ export const PARENT: Partial<Record<SettingsPage, SettingsPage>> = {
   diagnostics: 'advanced',
   config: 'advanced',
   tags: 'models',
-  'provider-add': 'models',
   account: 'models',
   agent: 'agents',
   newagent: 'agents',
@@ -181,7 +180,6 @@ const TRANSIENT: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'tag-editor',
   'model-edit',
   'provider-edit',
-  'provider-add',
   'provider-env',
   'scope',
   'instruction',
@@ -194,6 +192,7 @@ const TRANSIENT: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'setup',
 ]);
 
-export function reopenPage(page: SettingsPage): SettingsPage {
+export function reopenPage(page: SettingsPage, providerAddFrom: 'models' | 'setup'): SettingsPage {
+  if (page === 'provider-add') return providerAddFrom;
   return TRANSIENT.has(page) ? parentOf(page) : page;
 }

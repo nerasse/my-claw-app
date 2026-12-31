@@ -159,9 +159,8 @@ export function setupSteps(input: SetupInput): SetupStep[] {
               ? 'sign in with a ChatGPT or Claude plan, or paste an API key'
               : 'choose the model the agent answers with',
       state: stateOf(input.defaultModel !== '' && !input.defaultUnavailable, 'model', skipped),
-      // No provider yet: the provider form first. One there: straight to the default-model picker,
-      // the step a newcomer could not find from the providers page.
-      page: input.providers ? 'model-picker' : 'models',
+      // Only offer to add a first provider once the server confirms the list is empty.
+      page: input.providers === null ? 'models' : input.providers === 0 ? 'provider-add' : 'model-picker',
     },
     ...(templates.length ? [profile] : []),
     ...SERVICE_STEPS.flatMap(({ id, title, hint }) => {

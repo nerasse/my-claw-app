@@ -9,18 +9,20 @@ import { LinkRow, Section, SettingsPageFrame } from './settingsParts';
  * (owner, 2026-10-05). A page rather than a sheet: thirteen rows do not fit a phone's sheet.
  */
 export function ProviderAddScreen({
+  fromSetup,
   onBack,
   onPlan,
   onService,
   onCustom,
 }: {
+  fromSetup: boolean;
   onBack: () => void;
   onPlan: (kind: AccountKind) => void;
   onService: (service: ProviderService) => void;
   onCustom: () => void;
 }): React.JSX.Element {
   return (
-    <SettingsPageFrame title="Add a provider" backLabel="Back to models" onBack={onBack}>
+    <SettingsPageFrame title="Add a provider" backLabel={fromSetup ? 'Back to setup' : 'Back to models'} onBack={onBack}>
       <Section title="sign in, no key">
         <LinkRow title="ChatGPT plan" hint="your ChatGPT subscription" label="ChatGPT plan" onPress={() => onPlan('codex')} />
         <LinkRow title="Claude plan" hint="your Claude subscription" label="Claude plan" onPress={() => onPlan('claude')} />

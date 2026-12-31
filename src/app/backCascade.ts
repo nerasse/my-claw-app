@@ -180,6 +180,7 @@ export interface BackLayers {
   setupFrom: SettingsPage;
   /** The devices page opened from the get started returns to it. */
   devicesFrom: 'index' | 'setup';
+  providerAddFrom: 'models' | 'setup';
   /** Where the sign-in page returns: its provider page now, or the models list for a new plan. */
   accountFrom: 'models' | 'provider';
   setLayerTarget: (value: null) => void;
@@ -324,6 +325,7 @@ export function closeTopLayer(layers: BackLayers): boolean {
     modelPickerFrom,
     setupFrom,
     devicesFrom,
+    providerAddFrom,
     accountFrom,
     setLayerTarget,
     archivesOpen,
@@ -638,6 +640,10 @@ export function closeTopLayer(layers: BackLayers): boolean {
     }
     if (settingsPage === 'devices' && devicesFrom === 'setup') {
       setSettingsPage('setup');
+      return true;
+    }
+    if (settingsPage === 'provider-add') {
+      setSettingsPage(providerAddFrom);
       return true;
     }
     // Every other page has one parent, written once in settingsPages.ts.
