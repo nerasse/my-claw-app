@@ -46,7 +46,8 @@ import MyClawNativeAdapters
     return URL(string: address.origin)
   }
   private var recordingThread: String?
-  private var activeOrigin: String?
+  private var activeAddress: ServerAddress?
+  private var activeOrigin: String? { activeAddress?.origin }
   let location: any LocationCapture = IOSLocation()
   private lazy var playback: IOSAudioPlayback = IOSAudioPlayback(progress: { [weak self] value in
     guard let self else { return }
@@ -136,15 +137,16 @@ import MyClawNativeAdapters
   }
 
   func connect(_ url: String) throws {
-    let origin = try ServerAddress(url, allowInsecure: Self.development).origin
-    if activeOrigin != origin {
+    let address = try ServerAddress(url, allowInsecure: Self.development)
+    let changed = activeOrigin != address.origin
+    activeAddress = address
+    if changed {
       interruptCapture("server changed"); stopPlayback()
-      activeOrigin = origin
       relayAvailable = false
-      emit("claw:instance", ["origin": origin])
+      emit("claw:instance", ["origin": address.origin])
       // A restored enrollment emits push:open. The UI must reset for the instance
       // first, otherwise that reset erases the cold notification's destination.
-      _ = selectPush(try currentIdentity())
+      _ = selectPush(try identities.load(origin: address.origin))
     }
     try connection.connect(url)
   }
@@ -297,7 +299,12 @@ import MyClawNativeAdapters
     guard keys.contains(key) else { throw NativeFailure.invalidParameter }
     var values = prefs()
     if key == "serverUrl", values[key] != value {
-      interruptCapture("server changed"); stopPlayback(); connection.disconnect(); mediaTicket = nil; invalidatePush()
+      // Pairing opens the chat before React saves the granted socket URL.
+      let next = value.flatMap { try? ServerAddress($0, allowInsecure: Self.development) }
+      if next == nil || next != activeAddress {
+        activeAddress = nil
+        interruptCapture("server changed"); stopPlayback(); connection.disconnect(); mediaTicket = nil; invalidatePush()
+      }
     }
     if key == "serverUrl", let value, var url = URLComponents(string: value), url.host != nil {
       guard url.user == nil, url.password == nil else { throw NativeFailure.invalidServerAddress }
