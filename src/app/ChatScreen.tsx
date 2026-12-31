@@ -60,6 +60,7 @@ import type { QuotaRetryWait } from '../core/protocol';
 import { watchFileDrop } from '../core/fileDrop';
 import { selectableProps } from '../core/webProps';
 import { RowBoundary } from './RowBoundary';
+import { GuidedWelcome, type GuidedWelcomeInfo } from './GuidedWelcome';
 import { control, font, radius, space, useTheme, useThemedStyles, type Palette } from '../theme';
 
 function pickAssetToPending(asset: { uri?: string; fileName?: string | null; type?: string | null; fileSize?: number | null }): PendingAttachment | null {
@@ -186,10 +187,12 @@ export function ChatScreen({
   deviceInfo,
   hint,
   autoFocusHero,
+  guidedWelcome,
   onOpenDrawer,
   onBack,
   onStatusPress,
   onSend,
+  onNeedsSetup,
   locationEnabled,
   onBubbleMenu,
   onBubbleCopy,
@@ -246,11 +249,13 @@ export function ChatScreen({
   deviceInfo: DeviceInfo | null;
   hint?: string;
   autoFocusHero: boolean;
+  guidedWelcome?: GuidedWelcomeInfo;
   onOpenDrawer: () => void;
   /** Leaves a sub-agent for the conversation that reached it. Only ever set with `subagent`. */
   onBack?: () => void;
   onStatusPress: () => void;
   onSend: (text: string, attachments?: OutgoingAttachment[], location?: LocationInput, threadId?: string) => void;
+  onNeedsSetup?: () => void;
   /** Server capability; false until the post-connect capability frame says otherwise. */
   locationEnabled: boolean;
   onBubbleMenu: (item: TextItem) => void;
@@ -820,6 +825,11 @@ export function ChatScreen({
       discardComposer();
       return;
     }
+    // Keep the draft and attachments on their thread until the user can actually send.
+    if (onNeedsSetup) {
+      onNeedsSetup();
+      return;
+    }
     if (staged.length > 0 && !deviceInfo) {
       setUploadError('device not initialized');
       return;
@@ -892,7 +902,7 @@ export function ChatScreen({
       scrollToNewest();
     }
     if (Platform.OS !== 'web' && prefs.get().dismissKeyboardOnSend) Keyboard.dismiss();
-  }, [consumeDraftText, deviceInfo, discardComposer, draft, location, addressOverride, mediaBase, onNewThread, onSend, threadId, onTagCommand, scrollToNewest]);
+  }, [consumeDraftText, deviceInfo, discardComposer, draft, location, addressOverride, mediaBase, onNeedsSetup, onNewThread, onSend, threadId, onTagCommand, scrollToNewest]);
 
   /**
    * The sent history, walked by the arrows the way a terminal walks its own: Up goes back one
@@ -1695,6 +1705,11 @@ export function ChatScreen({
         // New conversation: the composer itself is the screen. Keyed by thread so switching
         // straight from one empty thread to another re-focuses the field.
         <View style={[styles.hero, column]}>
+          {guidedWelcome && !subagent && !questionPending && !onNeedsSetup && (
+            <GuidedWelcome info={guidedWelcome} onSuggest={draft || attachments.length || location ? undefined : value => {
+              if (!draftRef.current && threadIdRef.current === threadId) changeDraft(value);
+            }} />
+          )}
           <Composer
             key={threadId}
             hero

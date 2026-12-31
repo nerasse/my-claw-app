@@ -23,7 +23,7 @@ export type PairingStatus =
   /** Asking for access: the code and digits a paired device approves, and whether one is looking. */
   | { phase: 'asking'; code: string; verification: string; expiresAt: number; seen: boolean }
   /** `url` is the socket address the app now talks to, which is what the address setting should hold. */
-  | { phase: 'granted'; deviceId: string; url: string }
+  | { phase: 'granted'; deviceId: string; url: string; diskFreeMiB?: number }
   | { phase: 'error'; reason: string };
 
 type Listener = (status: PairingStatus) => void;
@@ -55,7 +55,7 @@ export function onPairingStatus(listener: Listener): () => void {
  * Opens the pairing socket and claims the code. `baseUrl` is the http(s) origin the server runs
  * on, e.g. `http://10.0.0.5:8080`; the ws(s) endpoint is derived from it.
  */
-export function startPairing(baseUrl: string, code: string): void {
+export function startPairing(baseUrl: string, code: string, diskFreeMiB?: number): void {
   // A claim URL from a QR looks like https://host/pair#CODE. The fragment is already stripped by
   // PairScanner; a hand-typed value may still carry it.
   const cleaned = code.trim().toUpperCase().replace(/[\s-]/g, '').split('#')[0] ?? '';
@@ -64,7 +64,7 @@ export function startPairing(baseUrl: string, code: string): void {
     return;
   }
   asked = null;
-  open(baseUrl, cleaned);
+  open(baseUrl, cleaned, diskFreeMiB);
 }
 
 /**
@@ -97,7 +97,7 @@ function send(frame: Record<string, unknown>): void {
  * A socket either claims an invitation or asks another device for approval.
  * A fast local server may already have opened it before the handlers were set.
  */
-function open(baseUrl: string, invitation?: string): void {
+function open(baseUrl: string, invitation?: string, diskFreeMiB?: number): void {
   const session = ++generation;
   if (socket) {
     try {
@@ -186,7 +186,7 @@ function open(baseUrl: string, invitation?: string): void {
       return;
     }
     const chatUrl = pairingUrl.replace('/my-claw-app/pair', '/my-claw-app');
-    set({ phase: 'granted', deviceId, url: chatUrl });
+    set({ phase: 'granted', deviceId, url: chatUrl, diskFreeMiB });
     // Reconnect the chat socket against the same origin with the new, server-minted identity.
     connection.connect(chatUrl);
   };

@@ -142,7 +142,16 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
           }
         }, 75, TimeUnit.SECONDS)
       }
-      Arguments.createMap().apply { putString("url", url) }
+      // Take an optional reading after the images have been installed. Do not retain
+      // an administrator connection for the welcome screen or delay recovery enrollment.
+      val freeMiB = if (afterPairing === item) null else runCatching {
+        client.run(item.connection, item.root, "-c 'df -m --output=avail /opt | tail -n 1'", byteArrayOf(), 5)
+          .trim().toLongOrNull()?.takeIf { it >= 0 }
+      }.getOrNull()
+      Arguments.createMap().apply {
+        putString("url", url)
+        if (freeMiB != null) putDouble("diskFreeMiB", freeMiB.toDouble())
+      }
     } finally {
       active = null
       if (afterPairing !== item) item.connection.disconnect()

@@ -293,7 +293,7 @@ import MyClawNativeAdapters
 
   func setPreference(_ key: String, value: String?) throws {
     let keys = ["themeMode", "serverUrl", "lastThreadId", "updateOnMobileData", "chatFontScale",
-      "collapsedFolders", "setupSkipped", "playbackRate"]
+      "collapsedFolders", "setupSkipped", "guidedSetup", "playbackRate"]
     guard keys.contains(key) else { throw NativeFailure.invalidParameter }
     var values = prefs()
     if key == "serverUrl", values[key] != value {

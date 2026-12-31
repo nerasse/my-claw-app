@@ -12,13 +12,14 @@ const user: InstructionEntry = {
   file: 'USER.md', workspace: 'default', origin: 'own', from: 'default', template: true, bytes: 42, sha: 'original',
 };
 const soul: InstructionEntry = { ...user, file: 'SOUL.md' };
+const agents: InstructionEntry = { ...user, file: 'AGENTS.md' };
 const templates = profileTemplates([user, soul]);
 const signal = () => new AbortController().signal;
 const drafts: ProfileDraft[] = templates.map(template => ({...template, content: 'text', notes: 'text'}));
 
 function list(entries: InstructionEntry[]) {
   instructionsStore.receive({
-    type: 'instructions.list.result', entries, nested: [], files: ['USER.md', 'SOUL.md'], maxBytes: 262144,
+    type: 'instructions.list.result', entries, nested: [], files: ['USER.md', 'SOUL.md', 'AGENTS.md'], maxBytes: 262144,
   });
 }
 
@@ -41,13 +42,62 @@ beforeEach(() => {
 });
 
 test('only the default workspace’s live, confirmed templates are candidates', () => {
-  expect(profileTemplates([soul, user]).map(t => t.file)).toEqual(['USER.md', 'SOUL.md']);
+  expect(profileTemplates([agents, soul, user]).map(t => t.file)).toEqual(['USER.md', 'SOUL.md', 'AGENTS.md']);
   const protectedEntries: InstructionEntry[] = [
     { ...user, template: false }, { ...user, template: undefined }, { ...user, workspace: 'work' },
     { ...user, origin: 'inherited' }, { ...user, off: true }, { ...user, empty: true },
-    { ...user, origin: 'off' }, { ...user, sha: '' }, { ...user, file: 'AGENTS.md' },
+    { ...user, origin: 'off' }, { ...user, sha: '' }, { ...user, file: 'CORE.md' },
+    { ...agents, template: false }, { ...agents, template: undefined }, { ...agents, workspace: 'other' },
+    { ...agents, file: 'project/AGENTS.md' }, { ...agents, origin: 'inherited' }, { ...agents, off: true },
   ];
   for (const entry of protectedEntries) expect(profileTemplates([entry])).toEqual([]);
+});
+
+test.each([true, false])('all three sections offer optional examples and keep answers separate (fr=%p)', fr => {
+  const sections = Object.values(profileQuestions(fr));
+  const keys = sections.flat().map(question => question.key);
+  expect(new Set(keys).size).toBe(keys.length);
+  for (const questions of sections) {
+    expect(profileNotes(questions, {})).toBe('');
+    const example = questions.find(q => q.suggestions?.length)!;
+    expect(example.options).toBeUndefined();
+    const answerText = example.suggestions![0] + ' (edited)';
+    expect(profileNotes(questions, {[example.key]: answerText})).toBe(`- **${example.label}** — ${answerText}`);
+  }
+});
+
+test('a fresh profile preserves each server template and writes only the approved answers to each file', async () => {
+  list([user, soul, agents]);
+  const initial = profileTemplates([user, soul, agents]);
+  read('USER.md', {content: 'Server profile instructions'});
+  read('SOUL.md', {content: 'Keep personal data private.'});
+  const agentRules = '# Workspace\n\n## Red lines\nAsk before sending a message.';
+  read('AGENTS.md', {content: agentRules});
+  const changes = await previewProfile(initial, {name: 'Lou', assistant: 'Milo', planning: 'Proposer un plan'}, signal(), true);
+  expect(changes.map(d => d.content)).toEqual([
+    'Server profile instructions\n\n## Mon profil\n\n- **Prénom ou pseudo** — Lou\n',
+    'Keep personal data private.\n\n## Préférences de conversation\n\n- **Nom de l’assistant** — Milo\n',
+    agentRules + '\n\n## Préférences de travail\n\n- **Première étape** — Proposer un plan\n',
+  ]);
+  expect(bridge.sendMessage).toHaveBeenCalledTimes(3);
+  for (const {file} of changes) answer({type: 'instructions.saved', file, workspace: 'default', ok: true, sha: 'saved'});
+  const confirmed = jest.fn();
+  await saveProfile(changes, signal(), confirmed);
+  expect(confirmed.mock.calls).toEqual([['USER.md'], ['SOUL.md'], ['AGENTS.md']]);
+  expect(JSON.parse(bridge.sendMessage.mock.calls[5]![0])).toEqual({
+    type: 'instructions.set', file: 'AGENTS.md', workspace: 'default', sha: 'original', content: changes[2]!.content,
+  });
+  expect(profileTemplates([user, soul, agents].map(entry => ({...entry, template: false})))).toEqual([]);
+});
+
+test('AGENTS edited elsewhere after preview is never overwritten', async () => {
+  list([agents]);
+  read('AGENTS.md');
+  const changes = await previewProfile(profileTemplates([agents]), {research: 'Links to sources'}, signal(), false);
+  expect(changes[0]?.content).toContain('Initial rules\n\n## Working preferences');
+  list([{...agents, sha: 'new-version', template: false}]);
+  await expect(saveProfile(changes, signal(), jest.fn())).rejects.toBeInstanceOf(ProfileConflict);
+  expect(bridge.sendMessage).toHaveBeenCalledTimes(1);
 });
 
 test('one Markdown item per answer, no empty items or cross-file fields, in both languages', () => {

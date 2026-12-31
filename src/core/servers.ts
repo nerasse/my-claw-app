@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import { deviceBridge } from './nativeBridge';
-import { prefs } from './prefs';
+import { prefs, readGuidedSetup, type Prefs } from './prefs';
 import { connection } from './connection';
 import { isValidServerUrl } from './serverUrl';
 
@@ -27,11 +27,14 @@ export interface ServerProfile {
    * nothing about a relative's, which has none yet.
    */
   setupSkipped: string[];
+  guidedSetup?: Prefs['guidedSetup'];
 }
 
+type LivePrefs = Pick<Prefs, 'serverUrl' | 'lastThreadId' | 'setupSkipped' | 'guidedSetup'>;
+
 /** What prefs holds for the active profile, which the app edits live. */
-function liveOf(current: { serverUrl: string; lastThreadId: string | null; setupSkipped: string[] }) {
-  return { url: current.serverUrl, lastThreadId: current.lastThreadId, setupSkipped: current.setupSkipped };
+function liveOf(current: LivePrefs) {
+  return { url: current.serverUrl, lastThreadId: current.lastThreadId, setupSkipped: current.setupSkipped, guidedSetup: current.guidedSetup ?? undefined };
 }
 
 function sameList(a: string[], b: string[]): boolean {
@@ -62,6 +65,7 @@ function parseList(raw: string | undefined): ServerProfile[] {
         url: typeof entry.url === 'string' ? entry.url : '',
         lastThreadId: typeof entry.lastThreadId === 'string' && entry.lastThreadId ? entry.lastThreadId : null,
         setupSkipped: Array.isArray(entry.setupSkipped) ? entry.setupSkipped.filter((key): key is string => typeof key === 'string') : [],
+        guidedSetup: readGuidedSetup(entry.guidedSetup) ?? undefined,
       }));
   } catch {
     return [];
@@ -129,10 +133,11 @@ class ServersStore {
   }
 
   /** The active profile follows the address, the conversation and the skipped steps the app is on. */
-  syncActive(current: { serverUrl: string; lastThreadId: string | null; setupSkipped: string[] }): void {
+  syncActive(current: LivePrefs): void {
     const active = this.active();
     const live = liveOf(current);
-    if (!active || (active.url === live.url && active.lastThreadId === live.lastThreadId && sameList(active.setupSkipped, live.setupSkipped))) return;
+    if (!active || (active.url === live.url && active.lastThreadId === live.lastThreadId &&
+      active.guidedSetup === live.guidedSetup && sameList(active.setupSkipped, live.setupSkipped))) return;
     this.write(this.state.list.map(profile => (profile.id === active.id ? { ...profile, ...live } : profile)), this.state.active);
   }
 
@@ -168,6 +173,7 @@ class ServersStore {
     prefs.set('serverUrl', target.url);
     prefs.set('lastThreadId', target.lastThreadId);
     prefs.set('setupSkipped', target.setupSkipped);
+    prefs.set('guidedSetup', target.guidedSetup ?? null);
     await deviceBridge.setActiveServer(id).catch(() => {});
     if (isValidServerUrl(target.url)) connection.connect(target.url);
     else connection.disconnect();

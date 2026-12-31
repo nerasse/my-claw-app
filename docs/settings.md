@@ -42,7 +42,7 @@ answers, expand each file to see its complete text, then choose **Save my profil
 No model call is made to generate these files. Avoid entering secrets. The default
 workspace's instructions may be inherited by other workspaces and sent to the model.
 
-The guide offers only `USER.md` and `SOUL.md` entries the server identifies as unchanged
+The guide offers only `USER.md`, `SOUL.md` and `AGENTS.md` entries the server identifies as unchanged
 templates in the default workspace. An existing profile, a disabled layer and an
 inherited file are left alone. The stock `SOUL.md` stays in place above the new
 preferences. These preferences do not change permissions. Configure approvals under
@@ -51,8 +51,8 @@ default**. The direct editor remains available on older servers.
 
 Preview checks each requested file against the original listing. Saving echoes the
 revision of an owned file, or requests creation for a fallback. Only a matching
-`instructions.saved` acknowledges a write. The two files are saved in order, so a
-conflict or disconnect can leave the first one saved. The guide stops there. Return
+`instructions.saved` acknowledges a write. Files are saved in order, so a
+conflict or disconnect can leave some of them saved. The guide stops there. Return
 to setup to refresh the list and check the server before retrying.
 
 ## One parent per page
