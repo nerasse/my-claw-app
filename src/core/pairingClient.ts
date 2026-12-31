@@ -64,13 +64,7 @@ export function startPairing(baseUrl: string, code: string): void {
     return;
   }
   asked = null;
-  open(baseUrl, () => {
-    // The ticket is approved already (a CLI ticket, an invitation): nobody is asked. The code is
-    // claimed right after the hello; the server answers pair.granted when it recognises it.
-    send({ type: 'pair.hello', kind: 'native', userAgent: 'my-claw-app' });
-    send({ type: 'pair.claim', code: cleaned });
-    set({ phase: 'waiting', code: cleaned });
-  });
+  open(baseUrl, cleaned);
 }
 
 /**
@@ -84,7 +78,7 @@ export function requestAccess(baseUrl: string): void {
     return;
   }
   asked = null;
-  open(baseUrl, hello);
+  open(baseUrl);
 }
 
 function hello(): void {
@@ -100,10 +94,10 @@ function send(frame: Record<string, unknown>): void {
 }
 
 /**
- * One pairing socket, whichever way it pairs. `start` runs once the socket is open: a socket a fast
- * local server opened before the handlers were set fires no onopen, so it is driven from here too.
+ * A socket either claims an invitation or asks another device for approval.
+ * A fast local server may already have opened it before the handlers were set.
  */
-function open(baseUrl: string, start: () => void): void {
+function open(baseUrl: string, invitation?: string): void {
   const session = ++generation;
   if (socket) {
     try {
@@ -130,7 +124,11 @@ function open(baseUrl: string, start: () => void): void {
   const begin = (): void => {
     if (started || session !== generation) return;
     started = true;
-    start();
+    hello();
+    if (invitation) {
+      send({ type: 'pair.claim', code: invitation });
+      set({ phase: 'waiting', code: invitation });
+    }
   };
 
   socket.onopen = begin;
@@ -145,6 +143,9 @@ function open(baseUrl: string, start: () => void): void {
     }
     if (!frame) return;
     if (frame.type === 'pair.challenge' && typeof frame.code === 'string' && typeof frame.resumeToken === 'string') {
+      // The server answers every hello with a challenge, sometimes twice (QR).
+      // A claim must wait for granted or denied, never switch to asking.
+      if (invitation || claimed) return;
       asked = { code: frame.code, token: frame.resumeToken };
       set({
         phase: 'asking',
@@ -204,7 +205,7 @@ function open(baseUrl: string, start: () => void): void {
     if (asked && status.phase === 'asking' && status.expiresAt > Date.now()) {
       const retry = generation;
       setTimeout(() => {
-        if (retry === generation && asked) open(baseUrl, hello);
+        if (retry === generation && asked) open(baseUrl);
       }, RESUME_DELAY_MS);
       return;
     }
