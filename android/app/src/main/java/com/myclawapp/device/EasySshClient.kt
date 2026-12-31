@@ -133,11 +133,21 @@ internal class EasySshClient(private val deadline: ScheduledExecutorService) {
   }
 
   fun run(ssh: Session, root: Boolean, args: String, input: ByteArray, seconds: Long): String {
+    val elevation = if (root) "" else "sudo -n -- "
+    return exec(ssh, elevation + "/usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C /bin/bash " + args,
+      input, seconds)
+  }
+
+  fun maintain(ssh: Session, command: String): String {
+    require(command in setOf("probe", "confirm", "status", "restart", "renew", "backup"))
+    return exec(ssh, command, byteArrayOf(), if (command == "backup") 2500 else 480)
+  }
+
+  private fun exec(ssh: Session, command: String, input: ByteArray, seconds: Long): String {
     val channel = ssh.openChannel("exec") as ChannelExec
     val timeout = deadline.schedule({ ssh.disconnect() }, seconds, TimeUnit.SECONDS)
     try {
-      val elevation = if (root) "" else "sudo -n -- "
-      channel.setCommand(elevation + "/usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C /bin/bash " + args)
+      channel.setCommand(command)
       channel.setInputStream(ByteArrayInputStream(input))
       val stream = channel.inputStream
       channel.connect(15000)

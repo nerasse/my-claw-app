@@ -211,6 +211,48 @@ test('a completed installation cannot replace a profile activated during the wai
   expect(texts()).toContain('active server changed');
 });
 
+test('protection requires explicit consent during a fresh Android install', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  await enterAccess();
+  expect(button('Protect my VPS').props.accessibilityState.checked).toBe(false);
+  await press('Protect my VPS');
+  await press('Install and pair');
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session, protect: true });
+});
+
+test('resuming a server cannot enable protection', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  ssh.inspect.mockResolvedValueOnce({ ...plan, mode: 'resume' });
+  await enterAccess();
+  expect(texts()).not.toContain('Enable optional protection');
+  await press('Resume and pair');
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session });
+});
+
+test('cancelling the claim closes the reviewed administrator session before a manual pairing', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  await enterAccess();
+  await press('Protect my VPS');
+  await press('Install and pair');
+  expect(ssh.close).not.toHaveBeenCalled();
+  await press('Cancel pairing');
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  expect(pairingStatus().phase).toBe('idle');
+});
+
+test('a successful claim keeps the approved SSH session for the shell to complete protection', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  await enterAccess();
+  await press('Protect my VPS');
+  await press('Install and pair');
+  await act(async () => {
+    sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'pair.granted', deviceId: 'native', token: 'test-token' }) });
+  });
+  await act(async () => tree.unmount());
+  expect(pairingStatus().phase).toBe('granted');
+  expect(ssh.close).not.toHaveBeenCalled();
+});
+
 test('a fresh phone can skip the installer, even after reading the buying guide', async () => {
   await mount();
   await press('Help me choose a VPS');

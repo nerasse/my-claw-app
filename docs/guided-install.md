@@ -49,11 +49,29 @@ Never paste a password, fingerprint confirmation, invitation or private key in a
 The installer does not grant the AI access to SSH. Installation alone does not configure the
 provider firewall, a recovery key or periodic off-server backups.
 
+## Optional protection on Android
+
+Select **Protect my VPS** when reviewing a fresh server. Keep the provider's virtual screen or
+serial console open. An SSH terminal in a browser cannot verify independent recovery.
+After the phone is paired, a short-lived SSH session provisions a restricted maintenance key.
+Save the console password and age identity securely outside the phone. The recovery dialog allows
+selection, so avoid clipboard history or sync. Sign in as `myclaw-admin` in the provider console,
+run `sudo /usr/local/sbin/myclaw-guided` and wait for recovery verification before accepting.
+The host then disables SSH password and root logins, enables a host input filter
+and requires another key login. If it cannot confirm within ten minutes the server schedules a rollback.
+Use the console to check access after any interruption. Never assume protection succeeded silently.
+
+**Settings → My VPS** checks health, disk and local backup time. It can start a backup, restart the
+engine and browser or request a certificate renewal check. Backups and restarts interrupt sessions.
+The phone stores the maintenance identity encrypted using Android Keystore for the active profile.
+Forgetting the profile deletes this copy. Revoke lost phones on the server too. The daily encrypted
+backups are on the VPS. Copy them off the machine and verify recovery separately.
+
 ## Review and testing
 
 - `src/core/guidedInstall.ts` defines the typed bridge, address validation and the invitation check.
   `src/app/GuidedInstallScreen.tsx` controls the steps and defers all pairing to the existing client.
-- `EasySshModule.kt` exposes only probe, inspect, apply and close. A session is consumed at most
+- `EasySshModule.kt` exposes installation and fixed maintenance operations. A session is consumed at most
   once. A changed key, unexpected origin, incompatible plan or occupied server aborts the flow.
   No shell input from the UI is executable. Credentials and remote diagnostics stay out of error text.
 - The [JSch notices](../android/app/src/main/assets/notices/jsch.md) ship in the APK.

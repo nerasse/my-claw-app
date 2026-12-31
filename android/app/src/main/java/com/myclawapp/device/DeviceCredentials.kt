@@ -50,7 +50,22 @@ object DeviceCredentials {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
       .remove(idKey(server))
       .remove(tokenKey(server))
+      .remove("maintenance@$server")
       .apply()
+  }
+
+  internal fun saveMaintenance(context: Context, profile: String, record: String) {
+    val encrypted = requireNotNull(encrypt(record))
+    require(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+      .putString("maintenance@$profile", encrypted).commit())
+  }
+
+  internal fun maintenance(context: Context, profile: String): String? =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .getString("maintenance@$profile", null)?.let(::decrypt)
+
+  internal fun clearMaintenance(context: Context, profile: String) {
+    check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("maintenance@$profile").commit())
   }
 
   fun deviceId(context: Context): String {
