@@ -25,6 +25,28 @@ Settings                                   search: "voix", "clé", "thème"...
    └─ Advanced         connection state · this device (id, token) · diagnostics · raw config · get started
 ```
 
+## Guided profile
+
+On a new server, **Get started → Personalize MyClaw** follows the model choice. Return
+from **Settings → Advanced → Get started**. The guide uses the phone's French or
+English locale, with English as the fallback. The questions are optional. Review the
+answers, expand each file to see its complete text, then choose **Save my profile**.
+No model call is made to generate these files. Avoid entering secrets. The default
+workspace's instructions may be inherited by other workspaces and sent to the model.
+
+The guide offers only `USER.md` and `SOUL.md` entries the server identifies as unchanged
+templates in the default workspace. An existing profile, a disabled layer and an
+inherited file are left alone. The stock `SOUL.md` stays in place above the new
+preferences. These preferences do not change permissions. Configure approvals under
+**Settings → Tools**. To revise a personalized file, open **Settings → Workspaces →
+default**. The direct editor remains available on older servers.
+
+Preview checks each requested file against the original listing. Saving echoes the
+revision of an owned file, or requests creation for a fallback. Only a matching
+`instructions.saved` acknowledges a write. The two files are saved in order, so a
+conflict or disconnect can leave the first one saved. The guide stops there. Return
+to setup to refresh the list and check the server before retrying.
+
 ## One parent per page
 
 `PARENT` in `src/app/settingsPages.ts` says where Back goes from a page whose parent never

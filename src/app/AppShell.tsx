@@ -706,6 +706,7 @@ export function AppShell(): React.JSX.Element {
    * it before leaving, and reaches it through this handle.
    */
   const providerSearch = useRef<ProviderSearch>({ query: '', clear: () => {} });
+  const profileBack = useRef<(() => void) | null>(null);
   const [skills, setSkills] = useState<SkillEntry[]>([]);
   const [tools, setTools] = useState<ToolEntry[]>([]);
   const [toolsError, setToolsError] = useState<string | null>(null);
@@ -1965,6 +1966,7 @@ export function AppShell(): React.JSX.Element {
         setTagEditor,
         tagEditorDirty,
         providerSearch,
+        profileBack,
         providerEdit,
         setProviderEdit,
         setModelEdit,
@@ -4655,10 +4657,12 @@ export function AppShell(): React.JSX.Element {
 
   const setupPage = (
     <SetupScreen
+      profileBack={profileBack}
       deviceId={deviceInfo?.deviceId ?? null}
       providers={providerCount}
       gate={setupGate ? { onFinish: () => leaveSetup(false), onSkip: () => leaveSetup(true) } : undefined}
       onBack={() => setSettingsPage(setupFrom)}
+      onEditProfile={file => openInstruction('default', file, 'setup')}
       onOpen={step => {
         if (step.key === 'profile') openInstruction('default', 'USER.md', 'setup');
         else if (step.page === 'model-picker') {
