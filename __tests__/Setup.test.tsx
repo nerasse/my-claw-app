@@ -30,6 +30,14 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions');
 
 const bridge = deviceBridge as jest.Mocked<typeof deviceBridge>;
 
+function pressBack(): Promise<void> {
+  return ReactTestRenderer.act(async () => {
+    // eslint-disable-next-line @react-native/no-deep-imports -- the ios stub is what the barrel resolves to under jest
+    const back = require('react-native/Libraries/Utilities/BackHandler.ios').default as { __handlers: Array<() => boolean> };
+    back.__handlers[back.__handlers.length - 1]!();
+  });
+}
+
 function emit(frame: Record<string, unknown>): Promise<void> {
   return ReactTestRenderer.act(async () => {
     DeviceEventEmitter.emit('claw:ws:message', { text: JSON.stringify(frame) });
@@ -120,6 +128,9 @@ describe('the steps', () => {
   test('with no provider the model step offers the plans first, then a key', () => {
     const [model] = setupSteps(input({ defaultModel: '', providers: 0 }));
     expect(model?.hint).toBe('sign in with a ChatGPT or Claude plan, or paste an API key');
+    expect(model?.page).toBe('provider-add');
+    expect(setupSteps(input({ providers: null }))[0]?.page).toBe('models');
+    expect(setupSteps(input({ providers: 1 }))[0]?.page).toBe('model-picker');
   });
 
   test('a service is done when on, with no key missing, answering and not failed', () => {
@@ -272,11 +283,7 @@ test('Devices opened from the get started starts on the invitation and returns t
   // The back key (and Escape) takes the same way as the page's Back.
   await press(tree, 'Setup step Your other devices');
   await waitFor(() => labelsOf(tree).includes('Create the invitation'));
-  await ReactTestRenderer.act(async () => {
-    // eslint-disable-next-line @react-native/no-deep-imports -- the ios stub is what the barrel resolves to under jest
-    const back = require('react-native/Libraries/Utilities/BackHandler.ios').default as { __handlers: Array<() => boolean> };
-    back.__handlers[back.__handlers.length - 1]!();
-  });
+  await pressBack();
   await waitFor(() => labelsOf(tree).includes('Setup step Your other devices'));
   await press(tree, 'Back to settings');
   await press(tree, 'Back to settings');
@@ -288,15 +295,24 @@ test('Devices opened from the get started starts on the invitation and returns t
   await unmount(tree);
 });
 
-test('the model step: no provider opens the provider form; one there opens the default-model picker and comes back', async () => {
+test('the first model opens the plan and key choices directly, then the model picker once a provider exists', async () => {
   const tree = await renderApp({ seedCatalog: false });
   await emit({ type: 'model.list.result', models: [], defaultModel: '' });
   await waitFor(() => labelsOf(tree).includes('Setup step Pick a model'));
   // A fresh server lists only its `tags` pseudo-entry: that is no provider.
   await emit(agentsConfig([{ key: 'tags', type: 'tags', discover: false, models: 1, keyPresent: true }]));
   await press(tree, 'Setup step Pick a model');
-  await waitFor(() => labelsOf(tree).includes('Add your first provider'));
-  await press(tree, 'Back to settings');
+  await waitFor(() => labelsOf(tree).includes('OpenCode Go'));
+  expect(labelsOf(tree)).toEqual(expect.arrayContaining(['ChatGPT plan', 'Claude plan', 'Custom']));
+  await press(tree, 'OpenCode Go');
+  await waitFor(() => labelsOf(tree).includes('Provider API key'));
+  expect(labelsOf(tree)).not.toContain('Provider base url');
+  await press(tree, 'Back to add a provider');
+  await press(tree, 'Back to setup');
+  await waitFor(() => labelsOf(tree).includes('Setup step Pick a model'));
+  await press(tree, 'Setup step Pick a model');
+  await waitFor(() => labelsOf(tree).includes('OpenCode Go'));
+  await pressBack();
   await waitFor(() => labelsOf(tree).includes('Setup step Pick a model'));
 
   await emit(agentsConfig([PROVIDER]));

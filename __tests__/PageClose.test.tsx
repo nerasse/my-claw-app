@@ -69,6 +69,25 @@ test('three levels into settings, the cross lands on the conversation in one pre
   await unmount(tree);
 });
 
+test('closing the provider chooser returns to the page that opened it when settings reopen', async () => {
+  const tree = await renderApp();
+  await openSettings(tree);
+  await press(tree, 'Open models');
+  await press(tree, 'New provider');
+  await press(tree, 'Close settings');
+  await openSettings(tree);
+  expect(labelsOf(tree)).toContain('New provider');
+  await press(tree, 'Back to settings');
+  await press(tree, 'Open advanced');
+  await press(tree, 'Open get started');
+  await press(tree, 'Setup step Pick a model, done');
+  expect(labelsOf(tree)).toContain('Back to setup');
+  await press(tree, 'Close settings');
+  await openSettings(tree);
+  expect(labelsOf(tree)).toContain('Setup step Pick a model, done');
+  await unmount(tree);
+});
+
 test('a page replaces the one on screen: opening jobs from settings does not stack them', async () => {
   // A desktop: the list stays beside the page, which is why two pages could be built at once.
   windowIs(1600);
