@@ -6,6 +6,7 @@ import { useDismissKeyboard } from '../core/keyboard';
 import { searchSettings } from '../core/settingsSearch';
 import type { SettingsPage } from './settingsPages';
 import { multiServerSupported } from '../core/servers';
+import { ServerCare } from './ServerCare';
 
 interface Category {
   page: SettingsPage;
@@ -66,6 +67,7 @@ export const GROUPS: ReadonlyArray<{ title: string; categories: readonly Categor
 ];
 
 export function SettingsScreen({
+  serverUrl,
   skillsCount,
   toolsCount,
   setup,
@@ -74,6 +76,7 @@ export function SettingsScreen({
   onOpen,
 }: {
   skillsCount: number;
+  serverUrl?: string;
   toolsCount: number;
   /** The first-run setup while it is not finished: a banner above everything. Null once done. */
   setup: { settled: number; total: number } | null;
@@ -150,6 +153,7 @@ export function SettingsScreen({
           )
         ) : (
           <>
+            {serverUrl && <ServerCare key={serverUrl} url={serverUrl} />}
             {/* The setup sits on top until it is done or passed, then lives under Advanced. */}
             {setup ? (
               <Pressable

@@ -1,0 +1,21 @@
+// An APK built without a reviewed payload still supports pairing an existing server.
+// The release builder supplies both properties. Never run code from a sibling checkout.
+def payload = providers.gradleProperty('guidedInstaller')
+def digest = providers.gradleProperty('guidedSha256')
+if (payload.isPresent() != digest.isPresent()) {
+    throw new GradleException('guidedInstaller and guidedSha256 must be supplied together')
+}
+if (payload.isPresent()) {
+    def file = rootProject.file(payload.get())
+    def script = rootProject.file('../scripts/prepare-guided.cjs')
+    def target = layout.buildDirectory.dir('generated/guidedAssets')
+    def prepare = tasks.register('prepareGuidedInstaller', Exec) {
+        inputs.file(file)
+        inputs.file(script)
+        inputs.property('digest', digest.get())
+        outputs.dir(target)
+        commandLine 'node', script.absolutePath, file.absolutePath, digest.get(), target.get().asFile.absolutePath
+    }
+    android.sourceSets.main.assets.srcDir(target)
+    tasks.named('preBuild').configure { dependsOn(prepare) }
+}

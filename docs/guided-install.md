@@ -1,0 +1,81 @@
+# Guided installation on Android
+
+An Android build with the [guided server package](build-guided.md) can set up one personal
+MyClaw server from an empty phone profile. Existing server profiles and builds without the package
+keep the usual pairing screen. **Join an existing server** opens that same screen, including the
+QR scanner where available. No account or intermediary is required.
+
+This is an experimental installer. Use a disposable, dedicated VPS without personal data while
+testing. Do not use a shared machine, an existing MyClaw server, a provider control panel image
+or an SSH password you use elsewhere. Use only a build signed by a trusted publisher.
+
+## Prepare a server
+
+1. Rent a fresh x86-64 VPS with Ubuntu 24.04 or Debian 13, systemd, Python 3, at least 4 GB of
+   RAM (8 GB recommended) and 30 GB of disk. The provider bills you directly.
+2. Use a single public IPv4 address assigned to the server. If using a domain, point just one A
+   record at that address. The phone and server must resolve it identically. Do not put a reverse
+   proxy, load balancer or CDN in front of this installation.
+3. Allow inbound SSH and TCP 80/443 at the provider. Keep all internal service ports private.
+   Have independent access to the provider’s recovery console.
+4. This path requires root or a user with passwordless sudo and an initial SSH password. If your
+   provider uses key-only access, keep that policy and install from the command line instead.
+
+## Install from the phone
+
+Choose **Install on my VPS**, enter the address and check the SSH user and port. Compare the full
+SHA-256 fingerprint with the corresponding host key in your provider’s console. For example, on
+that independent console, use `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`
+for ECDSA or substitute `ssh_host_rsa_key.pub` for RSA. Stop on a mismatch. The current Android
+transport supports ECDSA and RSA SHA-2 host authentication.
+
+Only after verifying the key, enter the SSH password. The installer uses a pinned SSH connection
+to check the server. It does not save the password to preferences. Read the plan before accepting.
+The temporary connection expires after five minutes of review. Going back closes it.
+
+Confirming transfers the bundled installer to the VPS. It checks the plan again before
+installing Docker if needed, starting MyClaw and Chromium, and publishing HTTPS. Docker changes
+host networking. The certificate identifies your domain or IP publicly. Read the
+[Let’s Encrypt terms](https://letsencrypt.org/repository/) before accepting. Keep the app open.
+The first invitation comes back on SSH. The normal pairing client claims it over WSS, stores the
+device credential and opens the chat. Configure the AI service in MyClaw.
+
+If the phone disconnects, an installation already started by systemd can continue. Check the same
+host again after a few minutes. A different host key requires verification with the provider.
+If MyClaw already has a paired device, open **Settings → Devices → Add a device** on that device
+and use **Join an existing server** on this phone. The installer cannot bypass existing pairing.
+
+Never paste a password, fingerprint confirmation, invitation or private key in a support ticket.
+The installer does not grant the AI access to SSH. Installation alone does not configure the
+provider firewall, a recovery key or periodic off-server backups.
+
+## Optional protection on Android
+
+Select **Protect my VPS** when reviewing a fresh server. Keep the provider's virtual screen or
+serial console open. An SSH terminal in a browser cannot verify independent recovery.
+After the phone is paired, a short-lived SSH session provisions a restricted maintenance key.
+Save the console password and age identity securely outside the phone. The recovery dialog allows
+selection, so avoid clipboard history or sync. Sign in as `myclaw-admin` in the provider console,
+run `sudo /usr/local/sbin/myclaw-guided` and wait for recovery verification before accepting.
+The host then disables SSH password and root logins, enables a host input filter
+and requires another key login. If it cannot confirm within ten minutes the server schedules a rollback.
+Use the console to check access after any interruption. Never assume protection succeeded silently.
+
+**Settings → My VPS** checks health, disk and local backup time. It can start a backup, restart the
+engine and browser or request a certificate renewal check. Backups and restarts interrupt sessions.
+The phone stores the maintenance identity encrypted using Android Keystore for the active profile.
+Forgetting the profile deletes this copy. Revoke lost phones on the server too. The daily encrypted
+backups are on the VPS. Copy them off the machine and verify recovery separately.
+
+## Review and testing
+
+- `src/core/guidedInstall.ts` defines the typed bridge, address validation and the invitation check.
+  `src/app/GuidedInstallScreen.tsx` controls the steps and defers all pairing to the existing client.
+- `EasySshModule.kt` exposes installation and fixed maintenance operations. A session is consumed at most
+  once. A changed key, unexpected origin, incompatible plan or occupied server aborts the flow.
+  No shell input from the UI is executable. Credentials and remote diagnostics stay out of error text.
+- The [JSch notices](../android/app/src/main/assets/notices/jsch.md) ship in the APK.
+- Run `node node_modules/jest/bin/jest.js --runInBand guidedInstall pairingScreen pairingClient ConnectServer`.
+  These tests use a mocked SSH bridge. Before distribution, run the signed build on a real phone,
+  verify the certificate from another network and test a network interruption, a changed host key,
+  a rejected busy VPS and recovery after a failed first pairing.

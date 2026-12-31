@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class DevicePackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-    listOf(DeviceBridgeModule(reactContext))
+    listOf(DeviceBridgeModule(reactContext), EasySshModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
     emptyList()

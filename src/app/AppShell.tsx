@@ -240,6 +240,7 @@ import { multiServerSupported, serversStore } from '../core/servers';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PairingScreen, usePairing } from './PairingScreen';
 import { cancelPairing } from '../core/pairingClient';
+import { finishServerCare } from './ServerCare';
 import { subscribeAPNs, enableAPNs, subscribeNotificationOpen, setVisiblePushThread, invalidateAPNs } from '../core/apns';
 import { clearAllDrafts } from '../core/drafts';
 import { AgentsSettingsScreen } from './AgentsSettingsScreen';
@@ -476,6 +477,7 @@ export function AppShell(): React.JSX.Element {
       // What was typed (`http://host:port`, or the QR's origin) becomes the socket address the app
       // now talks to: otherwise the Server page reads "still talking to …" right after joining.
       changeUrlRef.current(pairing.url);
+      finishServerCare(pairing.url);
       getDeviceInfo().then(setDeviceInfo).catch(() => setDeviceInfo(null));
     }
   }, [pairing]);
@@ -4924,6 +4926,7 @@ export function AppShell(): React.JSX.Element {
               setupPage
             ) : settingsPage === 'index' ? (
               <SettingsScreen
+                serverUrl={url}
                 skillsCount={skills.length}
                 toolsCount={tools.length}
                 setup={setupProgress}
