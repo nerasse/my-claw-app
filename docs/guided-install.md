@@ -1,4 +1,7 @@
-# Guided installation on Android
+# Guided installation on Android and experimental iOS builds
+
+The [optional iOS bridge](../ios/GuidedSSH/README.md) shares this setup and pairing flow.
+Standard iOS builds keep manual and QR pairing.
 
 An Android build with the [guided server package](build-guided.md) can set up one personal
 MyClaw server from an empty phone profile. Existing server profiles and builds without the package

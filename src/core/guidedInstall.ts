@@ -26,7 +26,7 @@ export interface Installer {
 }
 
 export function guidedInstaller(): Installer | undefined {
-  if (Platform.OS !== 'android') return undefined;
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return undefined;
   const installer: Installer | undefined = NativeModules.EasySsh;
   return installer?.available ? installer : undefined;
 }

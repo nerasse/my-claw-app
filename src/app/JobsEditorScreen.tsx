@@ -9,6 +9,7 @@ import { ScopeEditorScreen } from './ScopeEditorScreen';
 import { WorkspacePickerScreen } from './WorkspacePickerScreen';
 import { ModelPickerSheet, pickerBack, pickerStart, type PickerState } from '../components/ModelSheet';
 import { ScheduleEditor } from '../components/ScheduleEditor';
+import { JobStarters } from './JobStarters';
 import { scheduleInvalid } from '../core/cron';
 import type { JobEntry, JobScope, JobScopeMode, SkillEntry, ToolEntry, McpEntry, WorkspaceEntry, JobFieldsOut } from '../core/protocol';
 import { useLayerFrame } from '../core/layout';
@@ -340,6 +341,11 @@ export function JobsEditorScreen({
       ) : null}
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {!job && !draft.name && !draft.prompt && (
+          <JobStarters onUse={starter => {
+            setDraft(current => ({ ...current, ...starter }));
+          }} />
+        )}
         <View style={styles.category}>
           <Text style={styles.section}>job</Text>
           <TextInput

@@ -263,9 +263,15 @@ test('a fresh phone can skip the installer, even after reading the buying guide'
   expect(ssh.probe).not.toHaveBeenCalled();
 });
 
+test('guided iOS builds use the same onboarding screens', async () => {
+  (Platform as { OS: string }).OS = 'ios';
+  await mount();
+  expect(texts()).toContain('Install on my VPS');
+});
+
 test.each(['ios', 'web', 'existing', 'unbundled'])('preserves ordinary pairing for %s', async mode => {
   if (mode === 'ios' || mode === 'web') (Platform as { OS: string }).OS = mode;
-  if (mode === 'unbundled') ssh.available = false;
+  if (mode === 'ios' || mode === 'unbundled') ssh.available = false;
   await mount(mode === 'existing' ? 'https://existing.example.org' : '');
   expect(texts()).toContain('With an invitation');
   expect(texts()).not.toContain('Install on my VPS');
