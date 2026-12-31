@@ -8,6 +8,8 @@ import { pairingStatus, startPairing, cancelPairing, onPairingStatus, requestAcc
 import { BackButton, headerStyle } from '../components/BackButton';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 import { useDismissKeyboard } from '../core/keyboard';
+import { guidedInstaller } from '../core/guidedInstall';
+import { GuidedInstallScreen } from './GuidedInstallScreen';
 
 function formatCode(code: string): string {
   return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
@@ -57,6 +59,8 @@ export function PairingScreen({
   const [code, setCode] = useState('');
   const [scanning, setScanning] = useState(false);
   const [started, setStarted] = useState(false);
+  const [guided, setGuided] = useState(!serverUrl && !unknownDevice && pairing.phase === 'idle');
+  const installer = guided ? guidedInstaller() : undefined;
   useDismissKeyboard();
 
   useEffect(() => {
@@ -75,6 +79,13 @@ export function PairingScreen({
 
   const busy = pairing.phase === 'connecting' || pairing.phase === 'waiting';
   const asking = pairing.phase === 'asking' ? pairing : null;
+
+  if (installer && !unknownDevice && !serverUrl) {
+    return (
+      <GuidedInstallScreen installer={installer} pairing={pairing} onClose={onClose}
+        onAdvanced={() => setGuided(false)} />
+    );
+  }
 
   return (
     <View style={styles.screen}>

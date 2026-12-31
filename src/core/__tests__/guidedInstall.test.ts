@@ -1,0 +1,47 @@
+import { emptyProfile, installClaim, installFailure, installTarget } from '../guidedInstall';
+import { deviceBridge } from '../nativeBridge';
+
+const form = { host: 'vps.example.org', domain: '', port: '22', user: 'root' };
+const bridge = jest.mocked(deviceBridge);
+
+test('targets are canonical and the reviewed host determines the default HTTPS address', () => {
+  expect(installTarget({ ...form, host: ' VPS.Example.org ' })).toEqual({ ...form, domain: form.host, port: 22 });
+  expect(installTarget({ ...form, host: '192.0.2.1', domain: 'My.Server', port: '65535', user: 'owner' }))
+    .toEqual({ host: '192.0.2.1', domain: 'my.server', port: 65535, user: 'owner' });
+});
+
+test('rejects shell input, ambiguous hosts, invalid ports and credentials in URLs', () => {
+  for (const host of ['', '-x.io', 'a', '999.0.0.1', '127.1', '0x7f.0.0.1', '01.0.0.1', 'a..b.org',
+    'me@host.net', 'a.org:22', 'https://a.org', 'host.org/path', 'a.org && whoami', 'a.org\nx']) {
+    expect(installTarget({ ...form, host })).toBeNull();
+    if (host) expect(installTarget({ ...form, domain: host })).toBeNull();
+  }
+  for (const port of ['', '0', '-1', '22.5', '022', '22e1', '65536', '22;']) expect(installTarget({ ...form, port })).toBeNull();
+  for (const user of ['', '-user', 'a@b', 'u;id', 'a b', 'a'.repeat(33)]) expect(installTarget({ ...form, user })).toBeNull();
+});
+
+test('only the single-use invitation issued on the reviewed origin is accepted', () => {
+  const valid = 'https://vps.example.org/pair#0123ABCD';
+  expect(installClaim(valid, form.host)).toEqual('0123ABCD');
+  for (const value of [
+    valid.replace('https', 'http'), valid.replace('.org', '.org.other.org'),
+    valid.replace('.org', '.org@other.org'), valid.replace('.org', '.org:80'),
+    valid.replace('ABCD', 'ILOU'), valid.replace('ABCD', 'abc'), valid + '\nextra',
+  ]) expect(installClaim(value, form.host)).toBeNull();
+});
+
+test('a configured or newly switched profile cannot be claimed', async () => {
+  bridge.prefsGetAll.mockResolvedValueOnce({ activeServer: 'one' });
+  await expect(emptyProfile()).resolves.toBe('one');
+  bridge.prefsGetAll.mockResolvedValueOnce({ activeServer: 'two' });
+  await expect(emptyProfile('one')).rejects.toMatchObject({ code: 'E_EASY_PROFILE' });
+  bridge.prefsGetAll.mockResolvedValueOnce({ serverUrl: 'wss://known.example.org' });
+  await expect(emptyProfile()).rejects.toMatchObject({ code: 'E_EASY_PROFILE' });
+});
+
+test('native diagnostics cannot inject server output into error text', () => {
+  for (const code of ['E_EASY_KEY', 'E_EASY_UNKNOWN', 'E_EASY_SSH', 'other', 'E_EASY_constructor', 'E_EASY_SECRET']) {
+    expect(installFailure({ code, message: 'SECRET' }, 'inspect')).not.toContain('SECRET');
+  }
+  expect(installFailure({ code: 'E_EASY_EXIT_37' }, 'apply')).toContain('already paired');
+});
