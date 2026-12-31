@@ -12,6 +12,8 @@ import { prefs } from '../core/prefs';
 import { font, radius, space, type Palette, useThemedStyles } from '../theme';
 import { ServiceCard } from './ServicesScreen';
 import { CloseButton } from '../components/CloseButton';
+import { SetupProfileScreen } from './SetupProfileScreen';
+import type { ProfileFile, ProfileTemplate } from '../core/setupProfile';
 
 // Only the two marks still drawn as text: done is a vector, and the rest is a step number.
 const MARK: Record<SetupStep['state'], string> = {
@@ -84,6 +86,8 @@ export function SetupScreen({
   gate,
   onBack,
   onOpen,
+  onEditProfile,
+  profileBack,
 }: {
   deviceId: string | null;
   /** Configured providers, null until the agents config answered. */
@@ -95,11 +99,14 @@ export function SetupScreen({
   gate?: { onFinish: () => void; onSkip: () => void };
   onBack: () => void;
   onOpen: (step: SetupStep) => void;
+  onEditProfile: (file: ProfileFile) => void;
+  profileBack: React.Ref<() => void>;
 }): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const catalog = useModelCatalog();
   const { frame, busy } = useServices();
   const [open, setOpen] = useState<string | null>(null);
+  const [profile, setProfile] = useState<ProfileTemplate[] | null>(null);
   useEffect(() => {
     connection.send(encodeServicesGet()).catch(() => {});
     instructionsStore.request();
@@ -107,6 +114,21 @@ export function SetupScreen({
   }, []);
   const steps = useSetupSteps(deviceId, providers);
   const ready = modelReady(catalog.defaultModel, catalog.unavailable);
+  if (profile) {
+    return (
+      <View style={styles.root}>
+        <SetupProfileScreen
+          backHandle={profileBack}
+          templates={profile}
+          onEdit={onEditProfile}
+          onClose={() => {
+            setProfile(null);
+            connection.send(encodeInstructionsList()).catch(() => {});
+          }}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>
@@ -129,8 +151,7 @@ export function SetupScreen({
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.hint}>
-          A model is all the agent needs to answer. Everything else starts in
-          the cloud, and every step can be skipped.
+          Pick a model to start chatting. Personalize your assistant now or return here later.
         </Text>
         {insecureWeb() ? (
           <Text style={styles.warning} accessibilityLabel="Not served over HTTPS">
@@ -155,11 +176,11 @@ export function SetupScreen({
               >
                 <View style={styles.row}>
                   <Pressable
-                    onPress={() =>
-                      step.service
-                        ? setOpen(unfolded ? null : step.key)
-                        : onOpen(step)
-                    }
+                    onPress={() => {
+                      if (step.templates) setProfile(step.templates);
+                      else if (step.service) setOpen(unfolded ? null : step.key);
+                      else onOpen(step);
+                    }}
                     style={styles.rowMain}
                     accessibilityRole="button"
                     accessibilityState={

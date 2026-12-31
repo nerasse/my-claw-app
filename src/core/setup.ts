@@ -5,6 +5,7 @@ import type {
   ServiceView,
 } from './protocol';
 import type { SettingsPage } from '../app/settingsPages';
+import { frenchProfile, profileTemplates, type ProfileTemplate } from './setupProfile';
 
 /**
  * The first-run assistant: everything an install can be set up with, in order. Derived from what
@@ -22,6 +23,8 @@ export interface SetupStep {
   service?: ServiceId;
   /** Otherwise the page the row opens. */
   page?: SettingsPage;
+  /** Files the server confirms the guided profile can safely personalize. */
+  templates?: ProfileTemplate[];
 }
 
 export interface SetupInput {
@@ -114,9 +117,26 @@ export function setupSteps(input: SetupInput): SetupStep[] {
   const user = input.instructions.find(
     e => e.workspace === 'default' && e.file === 'USER.md',
   );
-  // The default workspace's USER.md, the one every workspace inherits: written once it is no longer
-  // the shipped template. An older server sends no verdict, and none is drawn.
-  const profileDone = user?.template === undefined ? undefined : !user.template;
+  // A personalized USER.md can still have an untouched SOUL.md. Only a server that
+  // distinguishes its own templates can offer the guide, otherwise keep the old editor.
+  const templates = profileTemplates(input.instructions);
+  const profileDone = templates.length > 0 ? false : user?.template === undefined ? undefined : !user.template;
+  const profile: SetupStep = {
+    key: 'profile',
+    state: stateOf(profileDone, 'profile', skipped),
+    page: 'instruction',
+    title: 'Tell the agent who you are',
+    hint: profileDone
+      ? 'USER.md of the default workspace is written'
+      : 'USER.md of the default workspace: your name, time zone, language',
+  };
+  if (templates.length > 0) {
+    profile.templates = templates;
+    profile.title = frenchProfile ? 'Personnaliser MyClaw' : 'Personalize MyClaw';
+    profile.hint = frenchProfile
+      ? 'Quelques questions sur toi et ton assistant'
+      : 'Guided setup for your profile and how your assistant responds';
+  }
   const pushDone =
     services?.pushDevices === undefined || !input.deviceId
       ? undefined
@@ -143,6 +163,7 @@ export function setupSteps(input: SetupInput): SetupStep[] {
       // the step a newcomer could not find from the providers page.
       page: input.providers ? 'model-picker' : 'models',
     },
+    ...(templates.length ? [profile] : []),
     ...SERVICE_STEPS.flatMap(({ id, title, hint }) => {
       const view = services?.services.find(s => s.id === id);
       // A server that does not know the service (older than location) leaves it out.
@@ -157,15 +178,7 @@ export function setupSteps(input: SetupInput): SetupStep[] {
         },
       ];
     }),
-    {
-      key: 'profile',
-      title: 'Tell the agent who you are',
-      hint: profileDone
-        ? 'USER.md of the default workspace is written'
-        : 'USER.md of the default workspace: your name, time zone, language',
-      state: stateOf(profileDone, 'profile', skipped),
-      page: 'instruction',
-    },
+    ...(templates.length ? [] : [profile]),
     ...(input.pushSupported
       ? [
           {

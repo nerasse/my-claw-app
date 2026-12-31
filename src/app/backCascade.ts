@@ -163,6 +163,7 @@ export interface BackLayers {
   setTagEditor: (value: TagEditorState | null) => void;
   tagEditorDirty: boolean;
   providerSearch: Cell<ProviderSearch>;
+  profileBack: Cell<(() => void) | null>;
   providerEdit: { mode: 'create' | 'edit' } | null;
   setProviderEdit: (value: null) => void;
   setModelEdit: (value: null) => void;
@@ -310,6 +311,7 @@ export function closeTopLayer(layers: BackLayers): boolean {
     setTagEditor,
     tagEditorDirty,
     providerSearch,
+    profileBack,
     providerEdit,
     setProviderEdit,
     setModelEdit,
@@ -523,6 +525,10 @@ export function closeTopLayer(layers: BackLayers): boolean {
   if (settingsOpen) {
     // Innermost page first: the back key walks the settings stack one level at a time,
     // so a habit press from a subpage can never fall through to the launcher.
+    if (profileBack.current) {
+      profileBack.current();
+      return true;
+    }
     if (settingsPage === 'index') {
       setSettingsOpen(false);
       return true;
