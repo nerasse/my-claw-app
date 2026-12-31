@@ -8,6 +8,10 @@ export type { ThemeMode };
 
 export type UpdateChannelChoice = 'default' | 'stable' | 'nightly';
 
+export function readGuidedSetup(value: unknown): 'pending' | 'later' | null {
+  return value === 'pending' || value === 'later' ? value : null;
+}
+
 export const UPDATE_CHANNEL_CHOICES: UpdateChannelChoice[] = ['default', 'stable', 'nightly'];
 
 export function parseUpdateChannel(raw: string | undefined): UpdateChannelChoice {
@@ -45,6 +49,8 @@ export interface Prefs {
   collapsedFolders: string[];
   /** Setup steps the owner skipped on this device, by key: the assistant stops asking about them. */
   setupSkipped: string[];
+  /** Progress only. The server owns the model and profile, never store the answers here. */
+  guidedSetup?: ReturnType<typeof readGuidedSetup>;
   /**
    * Close the keyboard once a message is sent, so the answer gets the room it was covering.
    * Mobile only, on by default: the composer is the last thing touched before reading.
@@ -208,6 +214,7 @@ class PrefsStore {
         chatFontScale: clampChatScale(Number(raw.chatFontScale)),
         collapsedFolders: parseCollapsedFolders(raw.collapsedFolders),
         setupSkipped: parseCollapsedFolders(raw.setupSkipped),
+        guidedSetup: readGuidedSetup(raw.guidedSetup),
         // Absent means on: the setting arrived with the behaviour, and a device that never saw it
         // must still get what its owner asked for.
         dismissKeyboardOnSend: raw.dismissKeyboardOnSend !== 'false',

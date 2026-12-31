@@ -21,7 +21,7 @@ export interface Installer {
   manage?(url: string, action: 'available' | 'status' | 'backup' | 'renew' | 'restart'): Promise<boolean | string>;
   probe(target: SshTarget): Promise<HostIdentity>;
   inspect(options: InstallTarget & { fingerprint: string; password: string }): Promise<Inspection>;
-  apply(options: { session: string; protect?: boolean }): Promise<{ url: string }>;
+  apply(options: { session: string; protect?: boolean }): Promise<{ url: string; diskFreeMiB?: number }>;
   close(options: { session: string }): Promise<void>;
 }
 

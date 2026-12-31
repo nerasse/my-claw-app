@@ -170,7 +170,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
         // The shell already saves the address and opens the chat on pair.granted.
         pairingStarted.current = true;
         setPage('pair');
-        startPairing('https://' + target.domain, code);
+        startPairing('https://' + target.domain, code, result.diskFreeMiB);
       }
     } catch (reason) {
       if (signal.aborted) return;

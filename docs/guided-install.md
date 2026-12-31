@@ -41,7 +41,25 @@ installing Docker if needed, starting MyClaw and Chromium, and publishing HTTPS.
 host networking. The certificate identifies your domain or IP publicly. Read the
 [Let’s Encrypt terms](https://letsencrypt.org/repository/) before accepting. Keep the app open.
 The first invitation comes back on SSH. The normal pairing client claims it over WSS, stores the
-device credential and opens the chat. Configure the AI service in MyClaw.
+device credential and waits for the server to report its available models.
+
+## Finish setup
+
+1. If there is no usable default model, choose **ChatGPT** or **OpenCode Go**. For ChatGPT,
+   copy the temporary code, open the OpenAI page, approve access and return to the app.
+   For OpenCode Go, open the provider console and paste your Go API key into the app.
+   The key is stored on your server. Keep codes and keys private. You can also choose
+   **Other providers**. Confirm the suggested model or choose another available one.
+2. Answer the [profile questions](settings.md#guided-profile). Pick an assistant style,
+   adjust it and review the proposed changes. Only untouched templates are offered.
+3. Choose **Save and chat**. The first chat opens in the default workspace. Its welcome
+   is local and can show a free-space reading from installation. Tap a suggestion to
+   fill the composer, then send a message to test the provider.
+
+An already paired phone can finish this flow without entering SSH details again. The guide
+resumes after an interrupted model choice. Unsubmitted answers are kept only while the
+form is open. If you deferred setup, trying to send without a model reopens the guide
+and preserves your draft. Send it yourself once setup is complete.
 
 If the phone disconnects, an installation already started by systemd can continue. Check the same
 host again after a few minutes. A different host key requires verification with the provider.

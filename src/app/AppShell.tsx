@@ -278,6 +278,9 @@ import { overlayStore } from '../core/overlay';
 import { focusField, leaveField, menuOpen, useKeyNav } from '../core/keyNav';
 import { MOVING_AROUND, SHORTCUTS, comboLabel, shortcutHint, type ShortcutId } from '../core/shortcuts';
 import { modelReady, sendNeedsModel } from '../core/setup';
+import { guidedInstaller } from '../core/guidedInstall';
+import { GuidedSetup } from './GuidedSetup';
+import type { GuidedWelcomeInfo } from './GuidedWelcome';
 import { ToolsScreen } from './ToolsScreen';
 import { SkillViewer } from './SkillViewer';
 import { WorkspacesScreen } from './WorkspacesScreen';
@@ -465,6 +468,10 @@ export function AppShell(): React.JSX.Element {
   /** Native pairing state; the PairingScreen drives it and this screen chooses whether to show it. */
   const pairing = usePairing();
   const [pairingOpen, setPairingOpen] = useState(false);
+  const guidedBuild = !!guidedInstaller();
+  const setupShown = useRef(false);
+  const [setupGate, setSetupGate] = useState<'checking' | 'guided' | 'standard' | null>(null);
+  const [welcome, setWelcome] = useState<GuidedWelcomeInfo & { thread: string }>();
   const unauthorizedHandled = useRef(false);
   /** The address setting's writer, defined further down, for the pairing effect below. */
   const changeUrlRef = useRef<(next: string) => void>(() => {});
@@ -477,10 +484,17 @@ export function AppShell(): React.JSX.Element {
       // What was typed (`http://host:port`, or the QR's origin) becomes the socket address the app
       // now talks to: otherwise the Server page reads "still talking to …" right after joining.
       changeUrlRef.current(pairing.url);
+      if (guidedBuild) {
+        // Keep the pairing page covered while the first catalogue is in flight.
+        // A server which already has a working model can go straight to chat.
+        setupShown.current = false;
+        setSettingsPage('setup');
+        setSetupGate('checking');
+      }
       finishServerCare(pairing.url);
       getDeviceInfo().then(setDeviceInfo).catch(() => setDeviceInfo(null));
     }
-  }, [pairing]);
+  }, [pairing, guidedBuild]);
   useEffect(() => {
     // First launch, or a server that does not know this device: the socket answered 401, and no
     // Connect will ever get past it. The Join screen opens on every refusal that follows an
@@ -491,6 +505,7 @@ export function AppShell(): React.JSX.Element {
       unauthorizedHandled.current = true;
       invalidateAPNs();
       setDeviceInfo(null);
+      setSetupGate(null);
       setSettingsOpen(false);
       setPairingOpen(true);
     }
@@ -590,12 +605,11 @@ export function AppShell(): React.JSX.Element {
   }, []);
   // The first run (docs: setup assistant): until it is finished or skipped, the setup page is the
   // whole app. Derived into settingsOpen, so nothing that closes settings can leave it.
-  const [setupGate, setSetupGate] = useState(false);
   // The right-hand column, as one value: which page it holds. Opening a page replaces whatever
   // it held, so two pages can never be drawn at once -- the bug of 2026-10-26, where Settings
   // opened under Jobs and the browser stayed under the settings page. `docs/right-pane.md`.
   const right = useRightPane();
-  const settingsOpen = right.page === 'settings' || setupGate;
+  const settingsOpen = right.page === 'settings' || !!setupGate;
   const filesOpen = right.page === 'files';
   const archivesOpen = right.page === 'archives';
   const browserOpen = right.page === 'browser';
@@ -1284,6 +1298,18 @@ export function AppShell(): React.JSX.Element {
     [],
   );
 
+  const startWorkspaceThread = useCallback((key: string, focus = true) => {
+    const threadId = uuid();
+    pendingWorkspaceRef.current.set(threadId, key);
+    fromArchivesRef.current = false;
+    selectThread(threadId);
+    setAutoFocusHero(focus);
+    setDrawerOpen(false);
+    setSettingsOpen(false);
+    connection.send(encodeSessionWorkspaceSet(threadId, key)).catch(() => {});
+    return threadId;
+  }, [selectThread]);
+
   const pickWorkspace = useCallback(
     (key: string) => {
       if (!workspacePicker) return;
@@ -1294,20 +1320,11 @@ export function AppShell(): React.JSX.Element {
         sessionStore.setWorkspace(target, key);
         connection.send(encodeSessionWorkspaceSet(target, key)).catch(() => {});
       } else {
-        const threadId = uuid();
-        pendingWorkspaceRef.current.set(threadId, key);
-        fromArchivesRef.current = false;
-        selectThread(threadId);
-        // The composer is the whole screen on a fresh thread: focus it, but only from the +
-        // tap, never when the app boots into an empty list.
-        setAutoFocusHero(true);
-        setDrawerOpen(false);
-        setSettingsOpen(false);
-        connection.send(encodeSessionWorkspaceSet(threadId, key)).catch(() => {});
+        startWorkspaceThread(key);
       }
       setWorkspacePicker(null);
     },
-    [workspacePicker, selectThread],
+    [workspacePicker, startWorkspaceThread],
   );
 
   /**
@@ -2167,6 +2184,7 @@ export function AppShell(): React.JSX.Element {
    */
   const pageOpen =
     pairingOpen ||
+    !!setupGate ||
     right.page !== 'none' ||
     right.window !== null;
   // The pairing screen is a page too: on a first launch there is no conversation, and the list
@@ -2395,20 +2413,43 @@ export function AppShell(): React.JSX.Element {
   // A fresh install: the server answered and has no model that runs. The assistant takes the whole
   // app, once per launch, until it is finished or skipped; a skip is kept on this device. A second
   // device of a configured server never sees it: its server has a model.
-  const setupShown = useRef(false);
+  const beginGuidedSetup = useCallback(() => {
+    prefs.set('guidedSetup', 'pending');
+    setSettingsPage('setup');
+    setSetupGate('guided');
+  }, []);
+  const hasCatalog = catalogAnswered(catalog);
+  const canChat = modelReady(catalog.defaultModel, catalog.unavailable);
+  const needsModel = sendNeedsModel(hasCatalog, catalog.defaultModel, catalog.unavailable);
   // Decided on the launch's first answer only: a model lost mid-session (a sign-out, a key removed)
   // must not pull the owner off the page they are on.
   useEffect(() => {
-    if (setupShown.current || !catalogAnswered(catalog)) return;
+    if (setupShown.current || !hasCatalog || pairingOpen) return;
     setupShown.current = true;
-    if (modelReady(catalog.defaultModel, catalog.unavailable)) return;
+    if (guidedBuild) {
+      // Older versions recorded a skip on the checklist, even though no AI
+      // was configured. Only an explicit deferral of this guide counts here.
+      const progress = prefs.get().guidedSetup;
+      if (progress === 'pending' || (!canChat && (progress !== 'later' || setupGate === 'checking'))) {
+        beginGuidedSetup();
+      } else if (setupGate === 'checking') {
+        setSetupGate(null);
+        setSettingsPage('index');
+      }
+      return;
+    }
+    if (canChat) return;
     if (prefs.get().setupSkipped.includes('model')) return;
     setSettingsPage('setup');
-    setSetupGate(true);
-  }, [catalog]);
+    setSetupGate('standard');
+  }, [hasCatalog, beginGuidedSetup, canChat, guidedBuild, pairingOpen, setupGate]);
+  useEffect(() => {
+    // The full provider editor can also finish selecting a model.
+    if (setupGate === 'guided' && canChat) setSettingsPage('setup');
+  }, [canChat, setupGate]);
   const leaveSetup = useCallback((skip: boolean) => {
     if (skip && !prefs.get().setupSkipped.includes('model')) toggleSkip('model');
-    setSetupGate(false);
+    setSetupGate(null);
     setSettingsOpen(false);
     setSettingsPage('index');
   }, []);
@@ -2422,7 +2463,8 @@ export function AppShell(): React.JSX.Element {
       // No model that runs: a send would fail on an empty provider or a missing key. The setup
       // assistant opens on its model step instead of posting into a conversation nobody answers.
       // On the server's answer only: a catalogue not received yet is not "no model".
-      if (sendNeedsModel(catalogAnswered(catalog), catalog.defaultModel, catalog.unavailable)) {
+      if (needsModel) {
+        if (guidedBuild) return beginGuidedSetup();
         setSettingsPage('setup');
         setSettingsOpen(true);
         return;
@@ -2430,6 +2472,7 @@ export function AppShell(): React.JSX.Element {
       // `again` is a message sent before that never got its receipt: same id, so the server takes
       // it once whatever happened to the first try, and the bubble already on screen is the one.
       const sendingOrigin = httpOrigin(prefs.get().serverUrl);
+      setWelcome(current => current?.thread === threadId ? undefined : current);
       const id = again ?? uuid();
       if (!again) {
         chatStore.addUserMessage(
@@ -2489,7 +2532,7 @@ export function AppShell(): React.JSX.Element {
         }
       }
     },
-    [catalog],
+    [beginGuidedSetup, guidedBuild, needsModel],
   );
 
   const sendChat = useCallback(
@@ -4594,6 +4637,8 @@ export function AppShell(): React.JSX.Element {
             onOpenDrawer={() => setDrawerOpen(true)}
             onStatusPress={openServers}
             onSend={sendChat}
+            onNeedsSetup={guidedBuild && needsModel ? beginGuidedSetup : undefined}
+            guidedWelcome={welcome?.thread === activeThread ? welcome : undefined}
             subagentCount={subagentCount}
             onAgentsPress={openAgentsDoor}
             subagentDoors={subagentDoors}
@@ -4664,7 +4709,28 @@ export function AppShell(): React.JSX.Element {
           />
   );
 
-  const setupPage = (
+  const setupPage = setupGate === 'guided' || setupGate === 'checking' ? (
+    <GuidedSetup
+      backHandle={profileBack}
+      hasThread={!!activeThread}
+      onAdvanced={() => openProviderAdd('setup')}
+      onLater={() => {
+        prefs.set('guidedSetup', 'later');
+        leaveSetup(false);
+      }}
+      onChat={profile => {
+        if (!canChat) return;
+        prefs.set('guidedSetup', null);
+        if (prefs.get().setupSkipped.includes('model')) toggleSkip('model');
+        leaveSetup(false);
+        if (!activeThreadRef.current && !pendingTrailRef.current.length) {
+          const thread = startWorkspaceThread('default', false);
+          const diskFreeMiB = pairing.phase === 'granted' && pairing.url === url ? pairing.diskFreeMiB : undefined;
+          setWelcome({ thread, ...profile, diskFreeMiB });
+        }
+      }}
+    />
+  ) : (
     <SetupScreen
       profileBack={profileBack}
       deviceId={deviceInfo?.deviceId ?? null}
@@ -4689,7 +4755,7 @@ export function AppShell(): React.JSX.Element {
   );
 
   // The browser in full screen, or the first-run setup: the page has the window to itself.
-  const fullPage = browserFullNow || setupGate;
+  const fullPage = browserFullNow || !!setupGate;
   const split = layout.sidePane && !fullPage;
 
   /**
@@ -4919,7 +4985,7 @@ export function AppShell(): React.JSX.Element {
             // Full screen is the whole window: the cap of a page of controls would undo it.
             layout.pinnedDrawer && !browserFullNow && { maxWidth: layout.pageWidth, alignSelf: 'center' as const, width: '100%' as const },
             // The setup alone in the window reads as one column, whatever page it opened.
-            setupGate && { maxWidth: SETUP_WIDTH, alignSelf: 'center' as const, width: '100%' as const },
+            !!setupGate && { maxWidth: SETUP_WIDTH, alignSelf: 'center' as const, width: '100%' as const },
           ]}>
           {settingsOpen ? (
             settingsPage === 'index' && setupGate ? (
