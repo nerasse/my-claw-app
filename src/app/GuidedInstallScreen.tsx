@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { BackButton, headerStyle } from '../components/BackButton';
 import {
-  emptyProfile, installClaim, installFailure, installTarget,
+  emptyProfile, frenchGuided as fr, installClaim, installFailure, installTarget,
   type HostIdentity, type Inspection, type Installer, type ServerForm,
 } from '../core/guidedInstall';
-import { cancelPairing, pairingStatus, startPairing, type PairingStatus } from '../core/pairingClient';
+import { cancelPairing, pairingStatus, startGuidedPairing, type PairingStatus, type ProtectionChoice } from '../core/pairingClient';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 
-type Page = 'welcome' | 'buy' | 'server' | 'verify' | 'password' | 'review' | 'pair';
+type Page = 'welcome' | 'buy' | 'server' | 'verify' | 'password' | 'review' | 'defer' | 'pair';
 type Operation = 'probe' | 'inspect' | 'apply';
 const progress = {
   probe: 'Reading the server key…',
@@ -16,7 +16,7 @@ const progress = {
   apply: 'Installing MyClaw…',
 };
 
-function Action({ label, onPress, secondary }: { label: string; onPress: () => void; secondary?: boolean }) {
+export function Action({ label, onPress, secondary }: { label: string; onPress: () => void; secondary?: boolean }) {
   const styles = useThemedStyles(createStyles);
   return (
     <Pressable
@@ -29,7 +29,7 @@ function Action({ label, onPress, secondary }: { label: string; onPress: () => v
   );
 }
 
-function Field({ label, value, onChange, secret, port, placeholder }: {
+export function Field({ label, value, onChange, secret, port, placeholder }: {
   label: string; value?: string; onChange: (text: string) => void; secret?: boolean; port?: boolean; placeholder?: string;
 }) {
   const styles = useThemedStyles(createStyles);
@@ -66,26 +66,27 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
   const [form, setForm] = useState<ServerForm>({ host: '', port: '22', user: 'root', domain: '' });
   const [identity, setIdentity] = useState<HostIdentity>();
   const [review, setReview] = useState<Inspection>();
-  const [protect, setProtect] = useState(false);
+  const canProtect = Platform.OS === 'android' && installer.management === true;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<Operation>();
   const password = useRef('');
   const profile = useRef<string | undefined>(undefined);
   const pending = useRef('');
-  const pairingStarted = useRef(false);
+  const pairingTarget = useRef('');
   const active = useRef<AbortController | null>(null);
   const target = installTarget(form);
 
   const release = React.useCallback(() => {
     const session = pending.current;
     pending.current = '';
-    const started = pairingStarted.current;
-    pairingStarted.current = false;
-    // On success AppShell owns the pending protection handoff. Otherwise close
-    // the administrator session even if the install itself already completed.
-    if (started && pairingStatus().phase === 'granted') return;
-    if (session) installer.close({ session }).catch(() => {});
-    if (started) cancelPairing();
+    const expected = pairingTarget.current;
+    pairingTarget.current = '';
+    // A grant for another profile or an ordinary invitation cannot inherit
+    // the administrator connection waiting for this protection handoff.
+    const status = expected ? pairingStatus() : undefined;
+    const handedOff = status?.phase === 'granted' && status.url === expected && status.protection === 'protect';
+    if (session && !handedOff) installer.close({ session }).catch(() => {});
+    if (expected && status?.phase !== 'granted') cancelPairing();
   }, [installer]);
 
   useEffect(() => () => {
@@ -97,6 +98,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
   function back() {
     if (active.current) return;
     if (page === 'welcome') return onClose();
+    if (page === 'defer') return setPage('review');
     release();
     password.current = '';
     setReview(undefined);
@@ -128,7 +130,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
     return () => clearTimeout(timer);
   }, [page, pairing, release]);
 
-  async function run(operation: Operation) {
+  async function run(operation: Operation, protection?: ProtectionChoice) {
     if (active.current) return;
     if (!target) return setError('Enter an IPv4 address or full host name, a valid port and a user name. Leave out https:// and paths.');
     const controller = new AbortController();
@@ -154,23 +156,24 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
         pending.current = plan.session;
         if (signal.aborted) return release();
         if (!plan.session) throw new Error();
-        setProtect(false);
         setReview(plan);
         setPage('review');
       } else {
         const session = pending.current;
         if (!session || review?.session !== session) throw new Error();
-        const result = await installer.apply(protect ? { session, protect: true } : { session });
-        if (!protect) pending.current = '';
+        // A missing choice is valid only on builds without host management.
+        if (canProtect !== !!protection || (protection === 'defer' && page !== 'defer')) throw new Error();
+        const result = await installer.apply(protection === 'protect' ? { session, protect: true } : { session });
+        if (protection !== 'protect') pending.current = '';
         if (signal.aborted) return;
         const code = installClaim(result.url, target.domain);
         if (!code) throw new Error();
         await emptyProfile(profile.current);
         if (signal.aborted) return;
-        // The shell already saves the address and opens the chat on pair.granted.
-        pairingStarted.current = true;
+        // Only a successful claim hands the reviewed SSH session to the shell.
+        pairingTarget.current = 'wss://' + target.domain + '/my-claw-app';
         setPage('pair');
-        startPairing('https://' + target.domain, code, result.diskFreeMiB);
+        startGuidedPairing('https://' + target.domain, code, protection, result.diskFreeMiB);
       }
     } catch (reason) {
       if (signal.aborted) return;
@@ -267,6 +270,24 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
             <Field label="SSH password" secret onChange={text => { password.current = text; }} />
             <Action label="Check server" onPress={() => password.current ? run('inspect') : setError('Enter the SSH password.')} />
           </>
+        ) : page === 'defer' && canProtect && review && target ? (
+          <>
+            <Text style={styles.heading} accessibilityRole="header">
+              {fr ? 'Continuer sans protéger le VPS ?' : 'Continue without protecting your VPS?'}
+            </Text>
+            <Text style={styles.title}>{target.domain}</Text>
+            <Text style={styles.error} accessibilityRole="alert">
+              {fr ? 'La connexion SSH par mot de passe, y compris pour root, peut rester ouverte sur Internet.'
+                : 'SSH password access, including root, may remain open to the internet.'}
+            </Text>
+            <Text style={styles.hint}>
+              {fr ? 'MyClaw ne configurera ni pare-feu, ni mises à jour de sécurité, ni sauvegardes. Tu pourras reprendre dans Réglages → Mon VPS avec tes accès SSH.'
+                : 'MyClaw will not set up a firewall, security updates or backups. You can return with your SSH credentials in Settings → My VPS.'}
+            </Text>
+            <Action label={fr ? 'Revenir à la protection' : 'Back to protection'} onPress={back} />
+            <Action label={fr ? 'Je comprends, continuer sans protection' : 'I understand, continue without protection'}
+              onPress={() => run('apply', 'defer')} secondary />
+          </>
         ) : page === 'review' && review && target ? (
           <>
             <Text style={styles.heading}>{review.mode === 'fresh' ? 'Review installation' : 'Resume installation'}</Text>
@@ -281,27 +302,28 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
             <Text style={styles.hint}>Build and start MyClaw and Chromium in separate containers with persistent storage.</Text>
             <Text style={styles.hint}>Expose https://{target.domain} on port 443 and certificate validation on port 80. The certificate will publicly identify this address.</Text>
             <Text style={styles.hint}>Pair this phone automatically. You pay for the VPS and any AI services you choose.</Text>
-            {installer.management && review.mode === 'fresh' && (
+            {canProtect ? (
               <View style={styles.card}>
-                <Text style={styles.title}>Protect this VPS after pairing</Text>
+                <Text style={styles.title}>{fr ? 'Protège ton VPS · Recommandé' : 'Protect your VPS · Recommended'}</Text>
                 <Text style={styles.hint}>
-                  Create a console administrator and a restricted maintenance key on this phone. Enable security
-                  updates and nightly encrypted backups. Backups briefly interrupt MyClaw.
+                  {fr ? 'Ouvre la console de ton hébergeur (écran virtuel ou console série). Après la connexion du téléphone, garde tes codes de secours hors du VPS et teste le compte administrateur dans cette console. Un terminal SSH ne suffit pas.'
+                    : 'Open your provider’s virtual screen or serial console. After pairing, save your recovery kit off the VPS and test the new administrator account in that console. An SSH terminal cannot verify recovery.'}
                 </Text>
                 <Text style={styles.hint}>
-                  Have your provider’s virtual screen or serial console ready. An SSH terminal cannot verify recovery.
-                  After you save and test recovery access, disable root
-                  and password SSH and allow incoming SSH, HTTP and HTTPS through the host firewall.
+                  {fr ? 'Après vérification, MyClaw désactivera les connexions SSH par mot de passe et en root. Le pare-feu autorisera SSH, HTTP et HTTPS. Ce téléphone recevra une clé de maintenance limitée.'
+                    : 'After verification, MyClaw disables root and password SSH access. The firewall allows SSH, HTTP and HTTPS. This phone gets a restricted maintenance key.'}
                 </Text>
-                <Pressable accessibilityRole="checkbox" accessibilityLabel="Protect my VPS"
-                  accessibilityState={{ checked: protect }} onPress={() => setProtect(value => !value)}
-                  style={[styles.button, !protect && styles.outline]}>
-                  <Text style={[styles.buttonText, !protect && styles.outlineText]}>
-                    {protect ? 'Protection selected' : 'Enable optional protection'}
-                  </Text>
-                </Pressable>
+                <Text style={styles.hint}>
+                  {fr ? 'Les mises à jour de sécurité seront automatiques. Une sauvegarde chiffrée sur le VPS interrompra brièvement MyClaw chaque nuit. En cas d’interruption de la configuration, vérifie tes accès depuis la console.'
+                    : 'Security updates run automatically. Nightly encrypted backups on the VPS briefly interrupt MyClaw. If setup is interrupted, verify access from the console.'}
+                </Text>
               </View>
-            )}
+            ) : Platform.OS === 'ios' ? (
+              <Text style={styles.hint}>
+                {fr ? 'Sur iPhone, la protection du VPS reste à configurer séparément.'
+                  : 'On iOS, configure VPS protection separately. This installer does not change SSH access or set up backups.'}
+              </Text>
+            ) : null}
             <Text style={styles.hint}>
               By continuing you agree to the{' '}
               <Text accessibilityRole="link" style={styles.link}
@@ -309,7 +331,16 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
                 Let’s Encrypt terms
               </Text>. The review expires in five minutes.
             </Text>
-            <Action label={review.mode === 'resume' ? 'Resume and pair' : 'Install and pair'} onPress={() => run('apply')} />
+            {canProtect ? (
+              <>
+                <Action label={review.mode === 'resume'
+                  ? fr ? 'Reprendre et protéger' : 'Resume and protect'
+                  : fr ? 'Installer et protéger' : 'Install and protect'} onPress={() => run('apply', 'protect')} />
+                <Action label={fr ? 'Protéger plus tard' : 'Protect later'} onPress={() => setPage('defer')} secondary />
+              </>
+            ) : (
+              <Action label={review.mode === 'resume' ? 'Resume and pair' : 'Install and pair'} onPress={() => run('apply')} />
+            )}
             <Action label="Cancel installation" onPress={back} secondary />
           </>
         ) : null}

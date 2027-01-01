@@ -72,7 +72,7 @@ class DeviceBridgeModule(private val reactContext: ReactApplicationContext) : Re
 
   companion object {
     // App settings only (theme, server url, last thread). Credentials stay in the Keystore.
-    private const val PREFS_NAME = "claw_prefs"
+    internal const val PREFS_NAME = "claw_prefs"
     private const val FILE_PICK_REQUEST_CODE = 4201
     private const val FILE_SAVE_REQUEST_CODE = 4202
     /** How long a menu row has to reach the screen before the keyboard focus gives up: a second. */

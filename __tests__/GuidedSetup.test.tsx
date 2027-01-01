@@ -85,8 +85,12 @@ test('one continuous phone journey from a blank install through ChatGPT, three p
     close() { this.readyState = 3; }
   }
   (globalThis as Record<string, unknown>).WebSocket = Socket;
+  let finish!: (ok: boolean) => void;
+  const afterPair = jest.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
   NativeModules.EasySsh = {
     available: true,
+    management: true,
+    afterPair,
     probe: async () => ({fingerprint: 'SHA256:' + 'A'.repeat(43), algorithm: 'ecdsa-sha2-nistp256'}),
     inspect: async () => ({session: 'session', driver: 'install', mode: 'fresh', distro: 'ubuntu', memory: 4000, disk: 30000}),
     apply: async () => ({url: 'https://' + host + '/pair#0123ABCD', diskFreeMiB: 20000}),
@@ -102,7 +106,7 @@ test('one continuous phone journey from a blank install through ChatGPT, three p
     await press(tree, 'The fingerprints match');
     await answer(tree, 'SSH password', 'fixture');
     await press(tree, 'Check server');
-    await press(tree, 'Install and pair');
+    await press(tree, fr ? 'Installer et protéger' : 'Install and protect');
     for (const frame of [
       {type: 'pair.challenge', code: 'WXYZ1234', resumeToken: 'resume'},
       {type: 'pair.granted', deviceId: 'native', token: 'test-token'},
@@ -111,6 +115,12 @@ test('one continuous phone journey from a blank install through ChatGPT, three p
     }
     expect(tree.root.findAll(n => n.props.testID === 'home-screen')).toHaveLength(0);
     await emit(noModel);
+    expect(afterPair).toHaveBeenCalledWith('wss://' + host + '/my-claw-app');
+    expect(labelsOf(tree)).not.toContain('ChatGPT');
+    await act(async () => { finish(true); });
+    expect(labelsOf(tree)).not.toContain('ChatGPT');
+    await press(tree, fr ? 'Continuer' : 'Continue');
+    expect(afterPair).toHaveBeenCalledTimes(1);
     expect(labelsOf(tree)).toEqual(expect.arrayContaining(['ChatGPT', 'OpenCode Go']));
     expect(labelsOf(tree)).not.toContain('Setup step Pick a model');
     await press(tree, 'ChatGPT');
@@ -169,6 +179,8 @@ test('one continuous phone journey from a blank install through ChatGPT, three p
 });
 
 test('upgrade on a paired phone opens the AI step even after the old model skip', async () => {
+  const afterPair = jest.fn();
+  NativeModules.EasySsh = { available: true, management: true, afterPair };
   bridge.prefsGetAll.mockResolvedValue({setupSkipped: 'model,location'});
   const tree = await renderAppHome();
   await emit(noModel);
@@ -178,6 +190,7 @@ test('upgrade on a paired phone opens the AI step even after the old model skip'
   await emit({...instructions, entries: entries.map(entry => ({...entry, template: false}))});
   await press(tree, fr ? 'Commencer à discuter' : 'Start chatting');
   expect(prefs.get().setupSkipped).toEqual(['location']);
+  expect(afterPair).not.toHaveBeenCalled();
   expect(hasWelcome(tree)).toBe(true);
   expect(sent('instructions.set')).toHaveLength(0);
   await unmount(tree);

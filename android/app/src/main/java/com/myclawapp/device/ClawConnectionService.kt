@@ -114,6 +114,13 @@ class ClawConnectionService : Service() {
 
     fun state(): String = state
 
+    // Local credentials can exist before a server has accepted them. Bind a
+    // Settings enrollment to the socket which actually completed the upgrade.
+    @Volatile private var connectedProfile: Pair<String, String>? = null
+
+    internal fun connectedTo(profile: String, url: String): Boolean =
+      instance != null && state == "connected" && connectedProfile == (profile to url)
+
     fun pendingCount(): Int = synchronized(outbox) { outbox.size + inFlight.size }
 
     /** Returns false only when the frame could be neither sent nor queued: the caller must surface it. */
@@ -319,6 +326,7 @@ class ClawConnectionService : Service() {
     webSocket?.close(1000, "service stopped")
     webSocket = null
     instance = null
+    connectedProfile = null
     super.onDestroy()
   }
 
@@ -340,6 +348,7 @@ class ClawConnectionService : Service() {
     // inside onStartCommand. An address typed without its scheme killed the process, and it had
     // already been stored, so it killed it again at every launch. The JS side checks too; this
     // is the layer that cannot be bypassed by a stale preference.
+    val profile = DeviceCredentials.active(this)
     val request = try {
       DeviceCredentials.applyTo(Request.Builder().url(url), this).build()
     } catch (e: IllegalArgumentException) {
@@ -359,6 +368,7 @@ class ClawConnectionService : Service() {
           Log.i(TAG, "open (gen=$gen, pending=${pendingCount()})")
           webSocket = ws
           reconnectAttempts = 0
+          connectedProfile = profile to url
           state = "connected"
           drainOutbox(ws)
           emitState(null, 0)

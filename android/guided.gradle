@@ -8,13 +8,15 @@ if (payload.isPresent() != digest.isPresent()) {
 if (payload.isPresent()) {
     def file = rootProject.file(payload.get())
     def script = rootProject.file('../scripts/prepare-guided.cjs')
+    def protection = rootProject.file('../scripts/check-protection.py')
     def target = layout.buildDirectory.dir('generated/guidedAssets')
     def prepare = tasks.register('prepareGuidedInstaller', Exec) {
         inputs.file(file)
         inputs.file(script)
+        inputs.file(protection)
         inputs.property('digest', digest.get())
         outputs.dir(target)
-        commandLine 'node', script.absolutePath, file.absolutePath, digest.get(), target.get().asFile.absolutePath
+        commandLine 'node', script.absolutePath, file.absolutePath, digest.get(), target.get().asFile.absolutePath, '--android'
     }
     android.sourceSets.main.assets.srcDir(target)
     tasks.named('preBuild').configure { dependsOn(prepare) }

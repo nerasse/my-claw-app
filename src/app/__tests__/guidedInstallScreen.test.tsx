@@ -2,7 +2,8 @@ import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { NativeModules, Platform, Text, TextInput } from 'react-native';
 import { PairingScreen, usePairing } from '../PairingScreen';
-import { pairingStatus, resetPairingClient } from '../../core/pairingClient';
+import { frenchGuided as fr } from '../../core/guidedInstall';
+import { pairingStatus, resetPairingClient, startPairing } from '../../core/pairingClient';
 import { deviceBridge } from '../../core/nativeBridge';
 
 jest.mock('../../components/PairScanner', () => ({ PairScanner: () => null }));
@@ -211,46 +212,122 @@ test('a completed installation cannot replace a profile activated during the wai
   expect(texts()).toContain('active server changed');
 });
 
-test('protection requires explicit consent during a fresh Android install', async () => {
+const protect = fr ? 'Installer et protéger' : 'Install and protect';
+const resume = fr ? 'Reprendre et protéger' : 'Resume and protect';
+const defer = fr ? 'Protéger plus tard' : 'Protect later';
+const confirmDefer = fr ? 'Je comprends, continuer sans protection' : 'I understand, continue without protection';
+
+async function grant() {
+  await act(async () => {
+    sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'pair.granted', deviceId: 'native', token: 'test-token' }) });
+  });
+}
+
+test.each(['fresh', 'resume'])('the %s Android review offers protection and carries consent through the claim', async mode => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  if (mode === 'resume') ssh.inspect.mockResolvedValueOnce({ ...plan, mode, driver: 'existing' });
+  await enterAccess();
+  expect(texts()).toContain(fr ? 'Recommandé' : 'Recommended');
+  expect(texts()).toContain(fr ? 'console série' : 'serial console');
+  expect(texts()).not.toContain('Install and pair');
+  expect(texts()).not.toContain('Resume and pair');
+  expect(texts()).not.toContain(confirmDefer);
+  expect(ssh.apply).not.toHaveBeenCalled();
+  const action = button(mode === 'resume' ? resume : protect);
+  await act(async () => {
+    action.props.onPress();
+    action.props.onPress();
+  });
+  expect(ssh.apply).toHaveBeenCalledTimes(1);
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session, protect: true });
+  await grant();
+  await act(async () => tree.unmount());
+  expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: 'protect' });
+  expect(ssh.close).not.toHaveBeenCalled();
+});
+
+test('declining protection shows the risk and can be cancelled without losing the reviewed SSH session', async () => {
   NativeModules.EasySsh = { ...ssh, management: true };
   await enterAccess();
-  expect(button('Protect my VPS').props.accessibilityState.checked).toBe(false);
-  await press('Protect my VPS');
-  await press('Install and pair');
+  await press(defer);
+  expect(texts()).toContain('root');
+  expect(texts()).toContain(fr ? 'Réglages → Mon VPS' : 'Settings → My VPS');
+  expect(texts()).not.toContain(password);
+  expect(ssh.apply).not.toHaveBeenCalled();
+  await press(fr ? 'Revenir à la protection' : 'Back to protection');
+  expect(ssh.close).not.toHaveBeenCalled();
+  expect(texts()).not.toContain(confirmDefer);
+  await press(protect);
   expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session, protect: true });
 });
 
-test('resuming a server cannot enable protection', async () => {
+test('only explicit deferral continues without enrolling and reaches the shell as deferred', async () => {
   NativeModules.EasySsh = { ...ssh, management: true };
-  ssh.inspect.mockResolvedValueOnce({ ...plan, mode: 'resume' });
+  ssh.inspect.mockResolvedValueOnce({ ...plan, mode: 'resume', driver: 'existing' });
   await enterAccess();
-  expect(texts()).not.toContain('Enable optional protection');
-  await press('Resume and pair');
+  await press(defer);
+  expect(ssh.apply).not.toHaveBeenCalled();
+  await press(confirmDefer);
   expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session });
+  await grant();
+  expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: 'defer' });
 });
 
 test('cancelling the claim closes the reviewed administrator session before a manual pairing', async () => {
   NativeModules.EasySsh = { ...ssh, management: true };
   await enterAccess();
-  await press('Protect my VPS');
-  await press('Install and pair');
+  await press(protect);
   expect(ssh.close).not.toHaveBeenCalled();
   await press('Cancel pairing');
   expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
   expect(pairingStatus().phase).toBe('idle');
 });
 
-test('a successful claim keeps the approved SSH session for the shell to complete protection', async () => {
+test('leaving during the protection warning releases the review without installing', async () => {
   NativeModules.EasySsh = { ...ssh, management: true };
   await enterAccess();
-  await press('Protect my VPS');
-  await press('Install and pair');
+  await press(defer);
+  await act(async () => tree.unmount());
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  expect(ssh.apply).not.toHaveBeenCalled();
+});
+
+test('a late successful installation cannot start protection or pair a phone after leaving', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  let resolve!: (value: { url: string }) => void;
+  ssh.apply.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  await enterAccess();
+  await press(protect);
+  await act(async () => tree.unmount());
+  await act(async () => { resolve({ url: 'https://' + host + '/pair#0123ABCD' }); });
+  expect(ssh.close).toHaveBeenCalledTimes(1);
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  expect(sockets).toHaveLength(0);
+});
+
+test('a claim refusal closes an approved protection session without exposing the code', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  await enterAccess();
+  await press(protect);
   await act(async () => {
-    sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'pair.granted', deviceId: 'native', token: 'test-token' }) });
+    sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'pair.denied', reason: 'expired' }) });
+  });
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  expect(texts()).not.toContain('0123ABCD');
+  expect(pairingStatus().phase).toBe('idle');
+});
+
+test('a different invitation grant cannot inherit the administrator handoff', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true };
+  await enterAccess();
+  await press(protect);
+  await act(async () => { startPairing('https://other.example.org', '0123ABCD'); });
+  await act(async () => {
+    sockets[1]!.onmessage?.({ data: JSON.stringify({ type: 'pair.granted', deviceId: 'native', token: 'test-token' }) });
   });
   await act(async () => tree.unmount());
-  expect(pairingStatus().phase).toBe('granted');
-  expect(ssh.close).not.toHaveBeenCalled();
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  expect(pairingStatus()).toMatchObject({ phase: 'granted', url: 'wss://other.example.org/my-claw-app' });
 });
 
 test('a fresh phone can skip the installer, even after reading the buying guide', async () => {
@@ -263,10 +340,15 @@ test('a fresh phone can skip the installer, even after reading the buying guide'
   expect(ssh.probe).not.toHaveBeenCalled();
 });
 
-test('guided iOS builds use the same onboarding screens', async () => {
+test('guided iOS builds keep pairing and explain that protection is separate', async () => {
   (Platform as { OS: string }).OS = 'ios';
-  await mount();
-  expect(texts()).toContain('Install on my VPS');
+  await enterAccess();
+  expect(texts()).toContain(fr ? 'protection du VPS reste à configurer séparément' : 'configure VPS protection separately');
+  expect(texts()).not.toContain(protect);
+  await press('Install and pair');
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session });
+  await grant();
+  expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: undefined });
 });
 
 test.each(['ios', 'web', 'existing', 'unbundled'])('preserves ordinary pairing for %s', async mode => {

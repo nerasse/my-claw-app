@@ -19,7 +19,7 @@ afterEach(() => {
 test('greets the owner in the first empty chat and offers editable drafts', () => {
   const fill = jest.fn();
   const text = show({ name: '  Lina ', assistant: 'Atlas', diskFreeMiB: 10240 }, fill);
-  expect(text).toContain('Configuration terminée');
+  expect(text).toContain('Assistant configuré');
   expect(text).toContain('Bonjour Lina !');
   expect(text).toContain('Je suis Atlas. Que souhaites-tu faire aujourd’hui ?');
   expect(text).toContain('10,7 Go libres sur le serveur à l’installation');

@@ -44,6 +44,13 @@ object DeviceCredentials {
   private fun idKey(server: String) = if (server == DEFAULT_SERVER) KEY_DEVICE_ID else "$KEY_DEVICE_ID@$server"
   private fun tokenKey(server: String) = if (server == DEFAULT_SERVER) KEY_TOKEN else "$KEY_TOKEN@$server"
 
+  /** Read only. The normal credential getters can mint a new identity for an empty profile. */
+  internal fun matchesProfile(context: Context, profile: String, url: String): Boolean {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    return active(context) == profile && prefs.contains(idKey(profile)) && prefs.contains(tokenKey(profile)) &&
+      context.getSharedPreferences(DeviceBridgeModule.PREFS_NAME, Context.MODE_PRIVATE).getString("serverUrl", null) == url
+  }
+
   /** A server forgotten: its credential goes, so a later profile of the same name starts clean. */
   fun forget(context: Context, server: String) {
     if (server.isBlank() || server == active(context)) return

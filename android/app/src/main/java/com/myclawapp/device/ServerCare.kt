@@ -10,6 +10,7 @@ import com.jcraft.jsch.JSch
 import com.jcraft.jsch.KeyPair
 import com.jcraft.jsch.Session
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -54,19 +55,30 @@ internal class ServerCare(private val context: ReactApplicationContext, private 
     require(action in setOf("status", "restart", "renew", "backup"))
     if (pending) require(action == "status")
     val result = request(requireNotNull(record), action)
-    if (pending && result.startsWith("STATUS1 ") && profile == DeviceCredentials.active(context)) {
+    if (pending && result.matches(Regex("STATUS1 [01] [0-9]+ [0-9]+ [0-9]+ [0-9]+\\.[0-9]+\\.[0-9]+")) &&
+      profile == DeviceCredentials.active(context)) {
       DeviceCredentials.saveMaintenance(context, profile, record.put("confirmed", true).toString())
     }
     return result
   }
 
   fun enroll(ssh: Session, root: Boolean, profile: String, domain: String, fingerprint: String): Boolean {
-    // A record left by another server on this profile is stale, not a running enrollment.
-    val stored = DeviceCredentials.maintenance(context, profile)
-    if (stored != null && runCatching { JSONObject(stored).optString("domain") }.getOrNull() != domain) {
-      DeviceCredentials.clearMaintenance(context, profile)
+    val url = "wss://$domain/my-claw-app"
+    fun requireOwner() {
+      if (!DeviceCredentials.matchesProfile(context, profile, url)) throw SetupFailure("PROFILE")
     }
-    require(DeviceCredentials.maintenance(context, profile) == null)
+    requireOwner()
+    // The pinned preflight just proved that no enrollment is left on the host.
+    // Keep an ambiguous key until the same host accepts a new enrollment.
+    val stored = DeviceCredentials.maintenance(context, profile)
+    if (stored != null) {
+      val previous = JSONObject(stored)
+      if (previous.getString("domain") != domain) throw SetupFailure("PROFILE")
+      if (previous.optBoolean("confirmed")) throw SetupFailure("PROTECTED")
+      if (previous.getString("fingerprint") != fingerprint || previous.getInt("port") != ssh.port) {
+        throw SetupFailure("KEY")
+      }
+    }
     val pair = KeyPair.genKeyPair(JSch(), KeyPair.RSA, 3072)
     val record = JSONObject().put("domain", domain).put("port", ssh.port).put("fingerprint", fingerprint)
     val publicKey: String
@@ -80,26 +92,35 @@ internal class ServerCare(private val context: ReactApplicationContext, private 
     } finally {
       pair.dispose()
     }
+    requireOwner()
     val kit = client.run(ssh, root, "-c 'exec $manager enroll ${ssh.port}'", publicKey.toByteArray(), 720)
     var confirming = false
+    var saved = false
     try {
       require(request(record, "probe", ssh.host) == "KEY-OK")
+      requireOwner()
       if (!confirmKit(domain, kit)) return false
-      require(profile == DeviceCredentials.active(context))
+      requireOwner()
       // Durable storage and a real second authentication precede any SSH policy change.
       DeviceCredentials.saveMaintenance(context, profile, record.toString())
+      saved = true
       require(DeviceCredentials.maintenance(context, profile) == record.toString())
       require(client.run(ssh, root, "-c 'exec $manager secure'", byteArrayOf(), 70) == "TRIAL")
+      requireOwner()
       confirming = true
       require(request(record, "confirm", ssh.host) == "PROTECTED")
-      require(profile == DeviceCredentials.active(context))
+      requireOwner()
       DeviceCredentials.saveMaintenance(context, profile, record.put("confirmed", true).toString())
       return true
     } finally {
       // A lost confirmation reply is ambiguous. Keep the key and let the server's timer decide.
       if (!confirming) {
-        runCatching { client.run(ssh, root, "-c 'exec $manager rollback'", byteArrayOf(), 60) }
-        DeviceCredentials.clearMaintenance(context, profile)
+        val rolledBack = runCatching {
+          client.run(ssh, root, "-c 'exec $manager rollback'", byteArrayOf(), 60)
+        }.getOrNull() == "OK"
+        if (saved && rolledBack && DeviceCredentials.maintenance(context, profile) == record.toString()) {
+          DeviceCredentials.clearMaintenance(context, profile)
+        }
       }
     }
   }
@@ -118,14 +139,27 @@ internal class ServerCare(private val context: ReactApplicationContext, private 
         return@runOnUiThread
       }
       try {
+        val fr = Locale.getDefault().language == "fr"
+        val message = if (fr) {
+          "$domain\n\n1. Enregistre ces deux secrets hors du téléphone et du VPS. Ne les partage pas.\n\n" +
+            "Mot de passe administrateur de secours\n$password\n\nClé de déchiffrement des sauvegardes\n$identity\n\n" +
+            "2. Dans la console virtuelle ou série de l’hébergeur, connecte-toi avec myclaw-admin et ce mot de passe. " +
+            "Tape cette commande, puis le même mot de passe si demandé.\n\nsudo /usr/local/sbin/myclaw-guided\n\n" +
+            "3. Attends « Recovery verified », tape exit puis confirme ici sous six minutes. " +
+            "Cela désactivera les connexions SSH root et par mot de passe. Garde la console à portée de main."
+        } else {
+          "$domain\n\n1. Save both secrets off this phone and VPS. Keep them private.\n\n" +
+            "Recovery administrator password\n$password\n\nBackup decryption key\n$identity\n\n" +
+            "2. Sign in as myclaw-admin in your provider’s virtual or serial console. Run this command. " +
+            "Use the same password if prompted.\n\nsudo /usr/local/sbin/myclaw-guided\n\n" +
+            "3. Wait for Recovery verified, type exit and confirm here within six minutes. " +
+            "This disables root and password SSH. Keep the provider console available."
+        }
         val box = AlertDialog.Builder(activity)
-          .setTitle("Save your recovery kit")
-          .setMessage("$domain\n\nUse the provider’s virtual screen or serial console to sign in as myclaw-admin. Run this command and wait for Recovery verified.\n\nsudo /usr/local/sbin/myclaw-guided\n\n" +
-            "Console password\n$password\n\nBackup identity\n$identity\n\n" +
-            "Save both outside this phone. Anyone with the password can administer the VPS. " +
-            "Confirm within six minutes to disable root and password SSH. Cancel keeps current access.")
-          .setNegativeButton("Cancel", null)
-          .setPositiveButton("Saved and tested") { _, _ -> accepted.set(true) }
+          .setTitle(if (fr) "Ton kit de secours" else "Save your recovery kit")
+          .setMessage(message)
+          .setNegativeButton(if (fr) "Annuler" else "Cancel", null)
+          .setPositiveButton(if (fr) "Enregistré et testé" else "Saved and tested") { _, _ -> accepted.set(true) }
           .setOnDismissListener { done.countDown() }
           .create()
         dialog = box
