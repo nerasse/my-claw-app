@@ -74,7 +74,8 @@ afterEach(() => {
   (Platform as {OS: string}).OS = previousOS;
 });
 
-test('one continuous phone journey from a blank install through ChatGPT, three profile files and the first chat', async () => {
+test.each(['docker', 'native'])('one continuous phone journey from a blank %s install through ChatGPT, three profile files and the first chat', async runtime => {
+  const native = runtime === 'native';
   class Socket {
     static OPEN = 1;
     static current: Socket;
@@ -87,26 +88,39 @@ test('one continuous phone journey from a blank install through ChatGPT, three p
   (globalThis as Record<string, unknown>).WebSocket = Socket;
   let finish!: (ok: boolean) => void;
   const afterPair = jest.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  const inspect = jest.fn().mockResolvedValue({
+    session: 'session', driver: native ? 'native' : 'install', mode: 'fresh', distro: 'ubuntu', memory: 4000, disk: 30000,
+  });
+  const apply = jest.fn().mockResolvedValue({url: 'https://' + host + '/pair#0123ABCD', diskFreeMiB: 20000});
   NativeModules.EasySsh = {
     available: true,
     management: true,
+    nativeInstall: native,
     afterPair,
     probe: async () => ({fingerprint: 'SHA256:' + 'A'.repeat(43), algorithm: 'ecdsa-sha2-nistp256'}),
-    inspect: async () => ({session: 'session', driver: 'install', mode: 'fresh', distro: 'ubuntu', memory: 4000, disk: 30000}),
-    apply: async () => ({url: 'https://' + host + '/pair#0123ABCD', diskFreeMiB: 20000}),
+    inspect,
+    apply,
+    close: async () => {},
   };
   await prefs.hydrate();
   let tree!: Tree;
   await act(async () => { tree = ReactTestRenderer.create(<App />); });
   try {
-    await waitFor(() => labelsOf(tree).includes('Install on my VPS'));
-    await press(tree, 'Install on my VPS');
+    const install = native ? fr ? 'Installer en natif sur mon VPS' : 'Install natively on my VPS' : 'Install on my VPS';
+    await waitFor(() => labelsOf(tree).includes(install));
+    await press(tree, install);
     await answer(tree, 'Server address', host);
     await press(tree, 'Read server fingerprint');
     await press(tree, 'The fingerprints match');
     await answer(tree, 'SSH password', 'fixture');
     await press(tree, 'Check server');
-    await press(tree, fr ? 'Installer et protéger' : 'Install and protect');
+    expect(inspect).toHaveBeenCalledWith({
+      host, domain: host, user: 'root', port: 22, fingerprint: 'SHA256:' + 'A'.repeat(43), password: 'fixture',
+      ...(native ? {runtime: 'native'} : {}),
+    });
+    await press(tree, native ? fr ? 'Installer en natif et connecter' : 'Install natively and pair'
+      : fr ? 'Installer et protéger' : 'Install and protect');
+    expect(apply).toHaveBeenCalledWith(native ? {session: 'session'} : {session: 'session', protect: true});
     for (const frame of [
       {type: 'pair.challenge', code: 'WXYZ1234', resumeToken: 'resume'},
       {type: 'pair.granted', deviceId: 'native', token: 'test-token'},
@@ -115,12 +129,16 @@ test('one continuous phone journey from a blank install through ChatGPT, three p
     }
     expect(tree.root.findAll(n => n.props.testID === 'home-screen')).toHaveLength(0);
     await emit(noModel);
-    expect(afterPair).toHaveBeenCalledWith('wss://' + host + '/my-claw-app');
-    expect(labelsOf(tree)).not.toContain('ChatGPT');
-    await act(async () => { finish(true); });
-    expect(labelsOf(tree)).not.toContain('ChatGPT');
-    await press(tree, fr ? 'Continuer' : 'Continue');
-    expect(afterPair).toHaveBeenCalledTimes(1);
+    if (native) {
+      expect(afterPair).not.toHaveBeenCalled();
+    } else {
+      expect(afterPair).toHaveBeenCalledWith('wss://' + host + '/my-claw-app');
+      expect(labelsOf(tree)).not.toContain('ChatGPT');
+      await act(async () => { finish(true); });
+      expect(labelsOf(tree)).not.toContain('ChatGPT');
+      await press(tree, fr ? 'Continuer' : 'Continue');
+      expect(afterPair).toHaveBeenCalledTimes(1);
+    }
     expect(labelsOf(tree)).toEqual(expect.arrayContaining(['ChatGPT', 'OpenCode Go']));
     expect(labelsOf(tree)).not.toContain('Setup step Pick a model');
     await press(tree, 'ChatGPT');

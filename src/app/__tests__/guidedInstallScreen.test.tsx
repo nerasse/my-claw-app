@@ -79,9 +79,13 @@ afterEach(async () => {
   (Platform as { OS: string }).OS = platform;
 });
 
-async function enterAccess() {
+async function enterAccess(choice = 'Install on my VPS') {
   await mount();
-  await press('Install on my VPS');
+  await press(choice);
+  await checkServer();
+}
+
+async function checkServer() {
   await fill('Server address', host);
   await press('Read server fingerprint');
   expect(ssh.probe).toHaveBeenCalledWith({ host, user: 'root', port: 22 });
@@ -216,12 +220,99 @@ const protect = fr ? 'Installer et protéger' : 'Install and protect';
 const resume = fr ? 'Reprendre et protéger' : 'Resume and protect';
 const defer = fr ? 'Protéger plus tard' : 'Protect later';
 const confirmDefer = fr ? 'Je comprends, continuer sans protection' : 'I understand, continue without protection';
+const chooseNative = fr ? 'Installer en natif sur mon VPS' : 'Install natively on my VPS';
+const chooseDocker = fr ? 'Installer avec Docker Guided' : 'Install with Docker Guided';
+const installNative = fr ? 'Installer en natif et connecter' : 'Install natively and pair';
+const resumeNative = fr ? 'Reprendre en natif et connecter' : 'Resume native setup and pair';
+const nativePlan = { ...plan, driver: 'native' };
 
 async function grant() {
   await act(async () => {
     sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'pair.granted', deviceId: 'native', token: 'test-token' }) });
   });
 }
+
+test.each(['fresh', 'resume'])('native %s reviews the service and pairs without a Docker protection handoff', async mode => {
+  NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce({ ...nativePlan, mode });
+  await mount();
+  expect(texts()).toContain(chooseNative);
+  expect(texts().indexOf(chooseNative)).toBeLessThan(texts().indexOf(chooseDocker));
+  await press(chooseNative);
+  await checkServer();
+  expect(ssh.inspect).toHaveBeenCalledWith({ host, domain: host, user: 'root', port: 22, fingerprint, password, runtime: 'native' });
+  for (const text of ['systemd', 'root', 'SSH', 'Let’s Encrypt', 'https://' + host,
+    fr ? 'sans Docker' : 'without Docker', fr ? 'pare-feu' : 'firewall', fr ? 'aucune sauvegarde' : 'no backups']) {
+    expect(texts()).toContain(text);
+  }
+  for (const text of [password, protect, resume, defer, 'Chromium', 'Install and pair']) expect(texts()).not.toContain(text);
+  expect(ssh.apply).not.toHaveBeenCalled();
+  await press(mode === 'fresh' ? installNative : resumeNative);
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session });
+  await grant();
+  expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: undefined });
+});
+
+test.each([
+  { choice: chooseNative, response: plan },
+  { choice: chooseNative, response: { ...nativePlan, mode: 'migrate' } },
+  { choice: chooseDocker, response: nativePlan },
+])('rejects a $response.driver/$response.mode plan for $choice before consent', async ({ choice, response }) => {
+  NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce(response);
+  await enterAccess(choice);
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  expect(texts()).not.toContain(installNative);
+  expect(texts()).not.toContain(protect);
+  expect(ssh.apply).not.toHaveBeenCalled();
+  expect(sockets).toHaveLength(0);
+});
+
+test.each(['native', 'docker'])('switching away from a cancelled %s review requires a fresh confirmation', async first => {
+  const nativeFirst = first === 'native';
+  NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce(nativeFirst ? nativePlan : plan).mockResolvedValueOnce(nativeFirst ? plan : nativePlan);
+  await enterAccess(nativeFirst ? chooseNative : chooseDocker);
+  const stalePress = button(nativeFirst ? installNative : protect).props.onPress;
+  await press(nativeFirst && fr ? 'Annuler l’installation' : 'Cancel installation');
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  await press('Back');
+  await press(nativeFirst ? chooseDocker : chooseNative);
+  await checkServer();
+  expect(ssh.probe).toHaveBeenCalledTimes(2);
+  expect(ssh.inspect).toHaveBeenLastCalledWith({
+    host, domain: host, user: 'root', port: 22, fingerprint, password, ...(nativeFirst ? {} : { runtime: 'native' }),
+  });
+  await act(async () => { stalePress(); });
+  expect(ssh.apply).not.toHaveBeenCalled();
+  expect(ssh.close).toHaveBeenCalledTimes(1);
+  await press(nativeFirst ? protect : installNative);
+  expect(ssh.apply).toHaveBeenCalledWith(nativeFirst ? { session: plan.session, protect: true } : { session: plan.session });
+});
+
+test('a native install cannot take over a profile that changed while the server was installing', async () => {
+  NativeModules.EasySsh = { ...ssh, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce(nativePlan);
+  await enterAccess(chooseNative);
+  bridge.prefsGetAll.mockResolvedValueOnce({}).mockResolvedValueOnce({ activeServer: 'other' });
+  await press(installNative);
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session });
+  expect(sockets).toHaveLength(0);
+  expect(bridge.adoptCredentials).not.toHaveBeenCalled();
+});
+
+test('an already paired native server directs the user to request an invitation', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce({ ...nativePlan, mode: 'resume' });
+  ssh.apply.mockRejectedValueOnce({ code: 'E_EASY_EXIT_38', message: 'private-output' });
+  await enterAccess(chooseNative);
+  await press(resumeNative);
+  expect(texts()).toContain(fr ? 'déjà associé' : 'already paired');
+  expect(texts()).not.toContain('private-output');
+  expect(sockets).toHaveLength(0);
+  await press('Join an existing server');
+  expect(texts()).toContain('With an invitation');
+});
 
 test.each(['fresh', 'resume'])('the %s Android review offers protection and carries consent through the claim', async mode => {
   NativeModules.EasySsh = { ...ssh, management: true };
@@ -342,7 +433,9 @@ test('a fresh phone can skip the installer, even after reading the buying guide'
 
 test('guided iOS builds keep pairing and explain that protection is separate', async () => {
   (Platform as { OS: string }).OS = 'ios';
+  NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true };
   await enterAccess();
+  expect(ssh.inspect).toHaveBeenCalledWith({ host, domain: host, user: 'root', port: 22, fingerprint, password });
   expect(texts()).toContain(fr ? 'protection du VPS reste à configurer séparément' : 'configure VPS protection separately');
   expect(texts()).not.toContain(protect);
   await press('Install and pair');

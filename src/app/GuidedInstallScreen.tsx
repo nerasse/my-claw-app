@@ -10,6 +10,7 @@ import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 
 type Page = 'welcome' | 'buy' | 'server' | 'verify' | 'password' | 'review' | 'defer' | 'pair';
 type Operation = 'probe' | 'inspect' | 'apply';
+type Runtime = 'native' | 'docker';
 const progress = {
   probe: 'Reading the server key…',
   inspect: 'Checking the server…',
@@ -66,19 +67,22 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
   const [form, setForm] = useState<ServerForm>({ host: '', port: '22', user: 'root', domain: '' });
   const [identity, setIdentity] = useState<HostIdentity>();
   const [review, setReview] = useState<Inspection>();
-  const canProtect = Platform.OS === 'android' && installer.management === true;
+  const supportsNative = Platform.OS === 'android' && installer.nativeInstall === true;
+  const [runtime, setRuntime] = useState<Runtime>(supportsNative ? 'native' : 'docker');
+  const native = runtime === 'native';
+  const canProtect = !native && Platform.OS === 'android' && installer.management === true;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<Operation>();
   const password = useRef('');
   const profile = useRef<string | undefined>(undefined);
-  const pending = useRef('');
+  const pending = useRef<Inspection | undefined>(undefined);
   const pairingTarget = useRef('');
   const active = useRef<AbortController | null>(null);
   const target = installTarget(form);
 
   const release = React.useCallback(() => {
-    const session = pending.current;
-    pending.current = '';
+    const session = pending.current?.session;
+    pending.current = undefined;
     const expected = pairingTarget.current;
     pairingTarget.current = '';
     // A grant for another profile or an ordinary invitation cannot inherit
@@ -95,16 +99,41 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
     release();
   }, [release]);
 
+  function clearReview() {
+    release();
+    password.current = '';
+    profile.current = undefined;
+    setIdentity(undefined);
+    setReview(undefined);
+    setError('');
+  }
+
   function back() {
     if (active.current) return;
     if (page === 'welcome') return onClose();
     if (page === 'defer') return setPage('review');
-    release();
-    password.current = '';
-    setReview(undefined);
-    setError('');
+    clearReview();
     setPage(page === 'server' || page === 'buy' || page === 'pair' ? 'welcome' : 'server');
   }
+
+  function chooseRuntime(choice: Runtime) {
+    if (active.current || (choice === 'native' && !supportsNative)) return;
+    clearReview();
+    setRuntime(choice);
+    setPage('server');
+  }
+
+  const installActions = supportsNative ? (
+    <>
+      <Text style={styles.hint}>{fr
+        ? 'En natif, MyClaw fonctionne directement sur Linux. Docker Guided utilise des conteneurs.'
+        : 'Native setup runs MyClaw directly on Linux. Docker Guided uses containers.'}</Text>
+      <Action label={fr ? 'Installer en natif sur mon VPS' : 'Install natively on my VPS'} onPress={() => chooseRuntime('native')} />
+      <Action label={fr ? 'Installer avec Docker Guided' : 'Install with Docker Guided'} onPress={() => chooseRuntime('docker')} secondary />
+    </>
+  ) : (
+    <Action label={page === 'buy' ? 'I have my server' : 'Install on my VPS'} onPress={() => chooseRuntime('docker')} />
+  );
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -132,6 +161,8 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
 
   async function run(operation: Operation, protection?: ProtectionChoice) {
     if (active.current) return;
+    // A saved press from a cancelled review must not consume a later session.
+    if (operation === 'apply' && (!review || pending.current !== review)) return;
     if (!target) return setError('Enter an IPv4 address or full host name, a valid port and a user name. Leave out https:// and paths.');
     const controller = new AbortController();
     const { signal } = controller;
@@ -139,6 +170,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
     setError('');
     setBusy(operation);
     try {
+      if (native && !supportsNative) throw Object.assign(new Error(), { code: 'E_EASY_NATIVE' });
       profile.current = await emptyProfile(operation === 'probe' ? undefined : profile.current);
       if (signal.aborted) return;
       if (operation === 'probe') {
@@ -150,21 +182,27 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
         setPage('verify');
       } else if (operation === 'inspect') {
         if (!identity || !password.current) throw new Error();
-        const result = installer.inspect({ ...target, fingerprint: identity.fingerprint, password: password.current });
+        const result = installer.inspect({
+          ...target, fingerprint: identity.fingerprint, password: password.current,
+          ...(native ? { runtime } : {}),
+        });
         password.current = '';
         const plan = await result;
-        pending.current = plan.session;
+        pending.current = plan;
         if (signal.aborted) return release();
-        if (!plan.session) throw new Error();
+        const correctDriver = native ? plan.driver === 'native' : plan.driver === 'install' || plan.driver === 'existing';
+        if (!plan.session || !correctDriver || (plan.mode !== 'fresh' && plan.mode !== 'resume')) {
+          throw Object.assign(new Error(), { code: 'E_EASY_CHECK' });
+        }
         setReview(plan);
         setPage('review');
       } else {
-        const session = pending.current;
+        const session = pending.current?.session;
         if (!session || review?.session !== session) throw new Error();
-        // A missing choice is valid only on builds without host management.
+        // Only Docker with host management accepts a protection choice.
         if (canProtect !== !!protection || (protection === 'defer' && page !== 'defer')) throw new Error();
         const result = await installer.apply(protection === 'protect' ? { session, protect: true } : { session });
-        if (protection !== 'protect') pending.current = '';
+        if (protection !== 'protect') pending.current = undefined;
         if (signal.aborted) return;
         const code = installClaim(result.url, target.domain);
         if (!code) throw new Error();
@@ -177,11 +215,9 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
       }
     } catch (reason) {
       if (signal.aborted) return;
-      release();
-      setError(installFailure(reason, operation));
+      clearReview();
+      setError(installFailure(reason, operation, runtime));
       setPage('server');
-      setReview(undefined);
-      setIdentity(undefined);
     } finally {
       password.current = '';
       active.current = null;
@@ -215,7 +251,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
             <View style={styles.card}>
               <Text style={styles.title}>Guided setup</Text>
               <Text style={styles.hint}>Use a new private server (VPS) dedicated to MyClaw. Your phone connects directly to it.</Text>
-              <Action label="Install on my VPS" onPress={() => setPage('server')} />
+              {installActions}
               <Action label="Help me choose a VPS" onPress={() => setPage('buy')} secondary />
             </View>
             <View style={styles.card}>
@@ -235,11 +271,14 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
               <Text style={styles.hint}>Administrator access by SSH. Keep access to the provider’s recovery console.</Text>
             </View>
             <Text style={styles.hint}>This wizard needs an SSH password. If you already use key-only access, keep it and use the command-line installer.</Text>
-            <Action label="I have my server" onPress={() => setPage('server')} />
+            {installActions}
           </>
         ) : page === 'server' ? (
           <>
             <Text style={styles.heading}>Find your server</Text>
+            {supportsNative && <Text style={styles.title}>
+              {native ? fr ? 'Installation native sans Docker' : 'Native installation without Docker' : 'Docker Guided'}
+            </Text>}
             <Text style={styles.hint}>Use a new VPS or resume a previous setup. Enter the SSH details from your provider.</Text>
             <Field label="Server address" placeholder="IPv4 or host name" value={form.host} onChange={host => setForm({ ...form, host })} />
             <Field label="SSH user" value={form.user} onChange={user => setForm({ ...form, user })} />
@@ -290,18 +329,47 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
           </>
         ) : page === 'review' && review && target ? (
           <>
-            <Text style={styles.heading}>{review.mode === 'fresh' ? 'Review installation' : 'Resume installation'}</Text>
+            <Text style={styles.heading}>{native && fr
+              ? review.mode === 'fresh' ? 'Vérifie l’installation native' : 'Reprends l’installation native'
+              : review.mode === 'fresh' ? 'Review installation' : 'Resume installation'}</Text>
             <View style={styles.card}>
               <Text style={styles.title}>{target.user}@{target.host} · port {target.port}</Text>
               <Text style={styles.hint}>{review.distro === 'ubuntu' ? 'Ubuntu 24.04' : 'Debian 13'}</Text>
-              <Text style={styles.hint}>{review.memory} MiB memory and {review.disk} MiB disk space available</Text>
+              <Text style={styles.hint}>{native && fr
+                ? `${review.memory} Mio de mémoire et ${review.disk} Mio d’espace disque disponibles`
+                : `${review.memory} MiB memory and ${review.disk} MiB disk space available`}</Text>
             </View>
-            <Text style={styles.hint}>{review.driver === 'install'
-              ? 'Install Docker and its dependencies. Docker changes server networking.'
-              : 'Use the existing Docker and Compose installation.'}</Text>
-            <Text style={styles.hint}>Build and start MyClaw and Chromium in separate containers with persistent storage.</Text>
-            <Text style={styles.hint}>Expose https://{target.domain} on port 443 and certificate validation on port 80. The certificate will publicly identify this address.</Text>
-            <Text style={styles.hint}>Pair this phone automatically. You pay for the VPS and any AI services you choose.</Text>
+            {native ? (
+              <>
+                <Text style={styles.hint}>{fr
+                  ? 'Utilise un VPS Linux vierge dédié à MyClaw ou reprends son installation native. Aucune migration depuis une autre installation.'
+                  : 'Use a clean Linux VPS dedicated to MyClaw or resume its native setup. This will not migrate an existing installation.'}</Text>
+                <Text style={styles.hint}>{fr
+                  ? 'Le service systemd MyClaw fonctionnera sans Docker avec un compte non root. MyClaw se mettra à jour automatiquement.'
+                  : 'MyClaw runs without Docker as a non-root systemd service. MyClaw updates automatically.'}</Text>
+                <Text style={styles.hint}>{fr
+                  ? `Le serveur sera accessible sur https://${target.domain} (port 443). La validation utilise le port 80. Le certificat rendra cette adresse publique.`
+                  : `Expose https://${target.domain} on port 443 and validate the certificate on port 80. The certificate will publicly identify this address.`}</Text>
+                <Text style={styles.hint}>{fr
+                  ? 'Ce téléphone se connectera automatiquement. Tu pourras ensuite configurer ton IA. Le VPS et les éventuels frais d’IA restent à ta charge.'
+                  : 'This phone pairs automatically. Next, choose and set up your AI. You pay for the VPS and any AI services you choose.'}</Text>
+                <View style={styles.card}>
+                  <Text style={styles.title}>{fr ? 'Sécurité du VPS à ta charge' : 'You manage VPS security'}</Text>
+                  <Text style={styles.hint}>{fr
+                    ? 'L’installation ne modifie ni SSH ni le pare-feu et ne configure aucune sauvegarde. Conserve tes accès SSH et à la console de l’hébergeur. Sécurise le VPS et configure tes sauvegardes séparément.'
+                    : 'Setup leaves SSH and the firewall unchanged and creates no backups. Keep access to SSH and your provider’s console. Secure the VPS and set up backups separately.'}</Text>
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={styles.hint}>{review.driver === 'install'
+                  ? 'Install Docker and its dependencies. Docker changes server networking.'
+                  : 'Use the existing Docker and Compose installation.'}</Text>
+                <Text style={styles.hint}>Build and start MyClaw and Chromium in separate containers with persistent storage.</Text>
+                <Text style={styles.hint}>Expose https://{target.domain} on port 443 and certificate validation on port 80. The certificate will publicly identify this address.</Text>
+                <Text style={styles.hint}>Pair this phone automatically. You pay for the VPS and any AI services you choose.</Text>
+              </>
+            )}
             {canProtect ? (
               <View style={styles.card}>
                 <Text style={styles.title}>{fr ? 'Protège ton VPS · Recommandé' : 'Protect your VPS · Recommended'}</Text>
@@ -325,13 +393,19 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
               </Text>
             ) : null}
             <Text style={styles.hint}>
-              By continuing you agree to the{' '}
+              {native && fr ? 'En continuant, tu acceptes les ' : 'By continuing you agree to the '}
               <Text accessibilityRole="link" style={styles.link}
-                onPress={() => Linking.openURL('https://letsencrypt.org/repository/').catch(() => setError('Review the terms at https://letsencrypt.org/repository/'))}>
-                Let’s Encrypt terms
-              </Text>. The review expires in five minutes.
+                onPress={() => Linking.openURL('https://letsencrypt.org/repository/').catch(() => setError(native && fr
+                  ? 'Consulte les conditions sur https://letsencrypt.org/repository/'
+                  : 'Review the terms at https://letsencrypt.org/repository/'))}>
+                {native && fr ? 'conditions de Let’s Encrypt' : 'Let’s Encrypt terms'}
+              </Text>{native && fr ? '. Cette vérification expire dans cinq minutes.' : '. The review expires in five minutes.'}
             </Text>
-            {canProtect ? (
+            {native ? (
+              <Action label={review.mode === 'resume'
+                ? fr ? 'Reprendre en natif et connecter' : 'Resume native setup and pair'
+                : fr ? 'Installer en natif et connecter' : 'Install natively and pair'} onPress={() => run('apply')} />
+            ) : canProtect ? (
               <>
                 <Action label={review.mode === 'resume'
                   ? fr ? 'Reprendre et protéger' : 'Resume and protect'
@@ -341,7 +415,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
             ) : (
               <Action label={review.mode === 'resume' ? 'Resume and pair' : 'Install and pair'} onPress={() => run('apply')} />
             )}
-            <Action label="Cancel installation" onPress={back} secondary />
+            <Action label={native && fr ? 'Annuler l’installation' : 'Cancel installation'} onPress={back} secondary />
           </>
         ) : null}
       </ScrollView>

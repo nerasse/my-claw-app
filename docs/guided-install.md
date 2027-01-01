@@ -26,7 +26,18 @@ or an SSH password you use elsewhere. Use only a build signed by a trusted publi
 
 ## Install from the phone
 
-Choose **Install on my VPS**, enter the address and check the SSH user and port. Compare the full
+From an empty profile choose the installation for your server.
+
+- **Install natively on my VPS** runs MyClaw and its browser directly on Linux under a dedicated
+  account. Choose this for a fresh machine with no Docker installation, or to resume a native
+  install at its original address. The assistant can use that Linux account's files and programs,
+  including its private workspace and provider credentials. It has no automatic administrator
+  access. This choice does not harden SSH, configure the firewall, patch the OS or set up backups.
+- **Install with Docker Guided** keeps the existing container layout. Choose this to resume a
+  Docker install. Older builds with a Docker-only package call it **Install on my VPS**.
+- **Join an existing server** pairs without installing. App updates do not migrate servers.
+
+Native installation requires Android and a [compatible build](build-guided.md). Enter the address and check the SSH user and port. Compare the full
 SHA-256 fingerprint with the corresponding host key in your provider’s console. For example, on
 that independent console, use `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`
 for ECDSA or substitute `ssh_host_rsa_key.pub` for RSA. Stop on a mismatch. The current Android
@@ -37,11 +48,16 @@ to check the server. It does not save the password to preferences. Read the plan
 The temporary connection expires after five minutes of review. Going back closes it.
 
 Confirming transfers the bundled installer to the VPS. It checks the plan again before
-installing Docker if needed, starting MyClaw and Chromium, and publishing HTTPS. Docker changes
-host networking. The certificate identifies your domain or IP publicly. Read the
+starting MyClaw and Chromium and publishing HTTPS. The certificate identifies your domain or IP publicly. Read the
 [Let’s Encrypt terms](https://letsencrypt.org/repository/) before accepting. Keep the app open.
 The first invitation comes back on SSH. The normal pairing client claims it over WSS, stores the
-device credential and waits for the server to report its available models. The guided Android
+device credential and waits for the server to report its available models.
+
+**Native mode** uses **Install natively and pair** or **Resume native setup and pair**.
+The phone closes SSH and continues to AI setup. The Linux installer uses systemd, the standard
+MyClaw update timer, nginx and automatic certificate renewal. No recovery kit is required here.
+
+**Docker mode** installs Docker if needed and changes host networking. On Android the guided
 build recommends **Install and protect** or **Resume and protect**. Keep the provider console
 available for the [recovery check](#protect-the-vps-on-android). The result appears before AI
 setup, even if a model is already configured. To defer the changes, choose **Protect later**
@@ -76,7 +92,7 @@ provider firewall, a recovery key or periodic off-server backups.
 
 ## Protect the VPS on Android
 
-Use this only on a dedicated Guided VPS. Open your provider's virtual screen or serial console.
+Use this only on a dedicated Docker Guided VPS. Native installations cannot enroll. Open your provider's virtual screen or serial console.
 An SSH terminal in a browser cannot verify independent recovery. If no independent console is
 available, defer and secure the server separately. iOS does not implement host management.
 
