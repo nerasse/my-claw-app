@@ -18,14 +18,26 @@ import java.util.concurrent.TimeUnit
 class EasySshModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "EasySsh"
 
-  override fun getConstants(): Map<String, Any> {
-    val files = try { context.assets.list("easy")?.toSet().orEmpty() } catch (_: Exception) { emptySet() }
-    return mapOf("available" to files.containsAll(listOf("check.sh", "receive.sh", "myclaw-easy.bin")),
-      "management" to files.contains("check-protection.py"))
+  private enum class InstallRuntime(val check: String, val receive: String) {
+    DOCKER("check.sh", "receive.sh"),
+    NATIVE("native-check.sh", "native-receive.sh")
   }
 
+  private val files by lazy {
+    try { context.assets.list("easy")?.toSet().orEmpty() } catch (_: Exception) { emptySet() }
+  }
+
+  private fun supports(runtime: InstallRuntime) =
+    files.containsAll(listOf(runtime.check, runtime.receive, "myclaw-easy.bin"))
+
+  override fun getConstants(): Map<String, Any> = mapOf(
+    "available" to supports(InstallRuntime.DOCKER),
+    "nativeInstall" to supports(InstallRuntime.NATIVE),
+    "management" to files.contains("check-protection.py"))
+
   private class Pending(val connection: Session, val domain: String, val review: String, val root: Boolean,
-                        val fingerprint: String, val profile: String, val protectionOnly: Boolean) {
+                        val fingerprint: String, val profile: String, val protectionOnly: Boolean,
+                        val runtime: InstallRuntime) {
     val handle = UUID.randomUUID().toString()
     val expires = SystemClock.elapsedRealtime() + TimeUnit.MINUTES.toMillis(5)
   }
@@ -52,6 +64,8 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
   }
 
   private fun asset(name: String) = context.assets.open("easy/" + name).use { it.readBytes() }
+
+  private fun wantsProtection(opts: ReadableMap) = opts.hasKey("protect") && opts.getBoolean("protect")
 
   private fun requireProfile(profile: String, domain: String, url: String?) {
     if (url != "wss://$domain/my-claw-app" || !DeviceCredentials.matchesProfile(context, profile, url)) {
@@ -81,6 +95,14 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
     val domain = client.host(opts.getString("domain"))
     val profile = DeviceCredentials.active(context)
     val protectionOnly = opts.hasKey("protectionUrl")
+    val runtime = when (if (opts.hasKey("runtime")) opts.getString("runtime") else "docker") {
+      "docker" -> InstallRuntime.DOCKER
+      "native" -> InstallRuntime.NATIVE
+      else -> throw SetupFailure("UNSUPPORTED")
+    }
+    if (!supports(runtime) || (runtime == InstallRuntime.NATIVE && (protectionOnly || wantsProtection(opts)))) {
+      throw SetupFailure("UNSUPPORTED")
+    }
     if (protectionOnly) {
       requireProfile(profile, domain, opts.getString("protectionUrl"))
       if (opts.getString("host") != domain) throw SetupFailure("PROFILE")
@@ -90,10 +112,12 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
     active = ssh
     try {
       val purpose = if (protectionOnly) " protection" else ""
-      val line = client.run(ssh, root, "-s -- " + domain + purpose, asset("check.sh"), 60)
-      val ok = Regex("EASY1 OK (ubuntu|debian) (fresh|resume) (install|existing) ([0-9]{1,12}) ([0-9]{1,12})")
+      val line = client.run(ssh, root, "-s -- " + domain + purpose, asset(runtime.check), 60)
+      val drivers = if (runtime == InstallRuntime.NATIVE) "native" else "install|existing"
+      val ok = Regex("EASY1 OK (ubuntu|debian) (fresh|resume) ($drivers) ([0-9]{1,12}) ([0-9]{1,12})")
         .matchEntire(line)
       if (ok == null) {
+        if (runtime == InstallRuntime.NATIVE && line == "EASY1 NATIVE") throw SetupFailure("NATIVE")
         val code = Regex("EASY1 (BUSY|RUNNING|CAPACITY|DOCKER|ADDRESS|PRIVILEGE|PLATFORM)")
           .matchEntire(line)?.groupValues?.get(1)
         throw SetupFailure(code ?: "CHECK")
@@ -101,7 +125,7 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       val (distro, mode, driver, memory, disk) = ok.destructured
       if (profile != DeviceCredentials.active(context)) throw SetupFailure("PROFILE")
       val item = Pending(ssh, domain, listOf(distro, mode, driver).joinToString("-"), root,
-        requireNotNull(opts.getString("fingerprint")), profile, protectionOnly)
+        requireNotNull(opts.getString("fingerprint")), profile, protectionOnly, runtime)
       if (protectionOnly) {
         requireProfile(profile, domain, opts.getString("protectionUrl"))
         if (mode != "resume" || driver != "existing") throw SetupFailure("UNSUPPORTED")
@@ -173,6 +197,12 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
     val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
     var reset = false
     try {
+      // Only inspect chooses the pair of scripts. A consumed review cannot change runtime.
+      val protect = wantsProtection(opts)
+      val isNative = item.runtime == InstallRuntime.NATIVE
+      if (opts.hasKey("runtime") || opts.hasKey("protectionUrl") || (isNative && protect)) {
+        throw SetupFailure("UNSUPPORTED")
+      }
       activity?.runOnUiThread {
         if ((activity.window.attributes.flags and flag) == 0) {
           activity.window.addFlags(flag)
@@ -182,7 +212,7 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       val data = asset("myclaw-easy.bin")
       require(data.size in 1..10000000)
       val digest = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
-      val script = asset("receive.sh").toString(Charsets.UTF_8).replace("'", "'\\''")
+      val script = asset(item.runtime.receive).toString(Charsets.UTF_8).replace("'", "'\\''")
       val args = "-c '" + script + "' easy " + item.domain + " " + item.review + " " + digest
       val url = client.run(item.connection, item.root, args, data, 2700)
       val prefix = "https://" + item.domain + "/pair#"
@@ -190,8 +220,12 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
         throw SetupFailure("CLAIM")
       }
       if (client.ipv4(item.domain) != item.connection.host) throw SetupFailure("ADDRESS")
-      if (opts.hasKey("protect") && opts.getBoolean("protect")) {
-        if (item.profile != DeviceCredentials.active(context)) throw SetupFailure("PROFILE")
+      if (item.profile != DeviceCredentials.active(context)) throw SetupFailure("PROFILE")
+      // A settings hint must never cost the user an already issued invitation.
+      runCatching {
+        DeviceCredentials.recordInstallation(context, item.profile, "wss://${item.domain}/my-claw-app", isNative)
+      }
+      if (protect) {
         afterPairing?.connection?.disconnect()
         protectionLost = null
         afterPairing = item
@@ -205,7 +239,7 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       } else {
         protectionLost = null
       }
-      // Take an optional reading after the images have been installed. Do not retain
+      // Take an optional reading after installation. Do not retain
       // an administrator connection for the welcome screen or delay recovery enrollment.
       val freeMiB = if (afterPairing === item) null else runCatching {
         client.run(item.connection, item.root, "-c 'df -m --output=avail /opt | tail -n 1'", byteArrayOf(), 5)
@@ -242,7 +276,9 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
   }
 
   @ReactMethod fun manage(url: String, action: String, promise: Promise) = enter(promise) {
-    care.manage(url, action)
+    val result = care.manage(url, action)
+    if (action == "available" && result == false && DeviceCredentials.isNativeInstall(context, url)) "native"
+    else result
   }
 
   @ReactMethod fun close(opts: ReadableMap, promise: Promise) = enter(promise) {

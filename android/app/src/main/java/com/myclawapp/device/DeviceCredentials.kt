@@ -58,7 +58,24 @@ object DeviceCredentials {
       .remove(idKey(server))
       .remove(tokenKey(server))
       .remove("maintenance@$server")
+      .remove("nativeInstall@$server")
       .apply()
+  }
+
+  /** Local settings hint for the phone that installed this host. Never grants maintenance access. */
+  internal fun isNativeInstall(context: Context, url: String): Boolean =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .getString("nativeInstall@${active(context)}", null)?.let(::decrypt) == url
+
+  internal fun recordInstallation(context: Context, profile: String, url: String, isNative: Boolean) {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val key = "nativeInstall@$profile"
+    if (isNative) {
+      val encrypted = encrypt(url) ?: return
+      prefs.edit().putString(key, encrypted).apply()
+    } else if (prefs.getString(key, null)?.let(::decrypt) == url) {
+      prefs.edit().remove(key).apply()
+    }
   }
 
   internal fun saveMaintenance(context: Context, profile: String, record: String) {
