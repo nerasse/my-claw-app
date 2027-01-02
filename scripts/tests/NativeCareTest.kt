@@ -8,7 +8,33 @@ private fun rejected(code: String, test: () -> Any?) {
   check(error is SetupFailure && error.code == code)
 }
 
+private fun progressChecks() {
+  val received = mutableListOf<String>()
+  val progress = GuidedProgress { received.add(it) }
+  fun send(text: String) = progress.write(text.toByteArray())
+  send("warning\nnot MCSTEP1 pair\nMCSTEP1  pair\nMCSTEP1 unknown\nMCSTEP1 start \n")
+  send("MCSTEP1 https\u0000\nMCSTEP1 \u00e9\nMCSTEP1 pair" + "x".repeat(8192) + "MCSTEP1 pair\n")
+  send("MCS")
+  send("TEP1 verify")
+  check(received.isEmpty())
+  send("\nMCSTEP1 initialize\nMCSTEP1 packages\nMCSTEP1 packages\nMCSTEP1 verify\n")
+  check(received == listOf("verify", "initialize", "packages"))
+  send("MCSTEP1 download\nMCSTEP1 start\nMCSTEP1 https\nMCSTEP1 updates\nMCSTEP1 pair\n")
+  send("MCSTEP1 start\nMCSTEP1 pair\n")
+  check(received == listOf("verify", "initialize", "packages", "download", "start", "https", "updates", "pair"))
+  // A retry can skip stages. The previous attempt's cursor must not suppress it.
+  val resumed = mutableListOf<String>()
+  val retry = GuidedProgress {
+    if (it == "start") error("UI detached")
+    resumed.add(it)
+  }
+  retry.write("MCSTEP1 start\nMCSTEP1 packages\nMCSTEP1 https\nMCSTEP1 pair".toByteArray())
+  retry.close()
+  check(resumed == listOf("https"))
+}
+
 fun main() {
+  progressChecks()
   val domain = "vps.example"
   val url = "https://$domain/pair#01234567"
   val good = "CARE1 ok ok ok ok no on ok"

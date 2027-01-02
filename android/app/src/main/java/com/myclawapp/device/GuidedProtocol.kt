@@ -1,5 +1,7 @@
 package com.myclawapp.device
 
+import java.io.OutputStream
+
 /** The UI uses only known error codes. Never forward a terminal or library error to diagnostics. */
 internal class SetupFailure(val code: String) : Exception()
 
@@ -10,6 +12,33 @@ internal enum class NativeAction(val command: String, val timeoutSeconds: Long) 
   companion object {
     fun parse(value: String?): NativeAction =
       entries.firstOrNull { it.command == value } ?: throw SetupFailure("UNSUPPORTED")
+  }
+}
+
+/** One native apply, one stream. SSH stderr may also contain unrelated diagnostics. */
+internal class GuidedProgress(private val emit: (String) -> Unit) : OutputStream() {
+  private val phases = listOf("verify", "initialize", "packages", "download", "start", "https", "updates", "pair")
+  private val prefix = "MCSTEP1 "
+  private val limit = prefix.length + phases.maxOf { it.length }
+  private val frame = StringBuilder(limit)
+  private var discard = false
+  private var last = -1
+
+  override fun write(value: Int) {
+    if (last == phases.lastIndex) return
+    if (value != '\n'.code) {
+      if (value !in 32..126 || frame.length >= limit) discard = true
+      if (!discard) frame.append(value.toChar())
+      return
+    }
+    val next = if (!discard && frame.startsWith(prefix)) phases.indexOf(frame.substring(prefix.length)) else -1
+    discard = false
+    frame.setLength(0)
+    if (next > last) {
+      last = next
+      // A detached UI must never break the SSH channel or cost the user their invitation.
+      runCatching { emit(phases[next]) }
+    }
   }
 }
 

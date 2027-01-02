@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { NativeModules, Platform, Text, TextInput } from 'react-native';
+import { DeviceEventEmitter, NativeModules, Platform, Text, TextInput } from 'react-native';
 import { PairingScreen, usePairing } from '../PairingScreen';
 import { frenchGuided as fr } from '../../core/guidedInstall';
 import { pairingStatus, resetPairingClient, startPairing } from '../../core/pairingClient';
@@ -225,12 +225,98 @@ const chooseDocker = fr ? 'Installer avec Docker Guided' : 'Install with Docker 
 const installNative = fr ? 'Installer en natif et connecter' : 'Install natively and pair';
 const resumeNative = fr ? 'Reprendre en natif et connecter' : 'Resume native setup and pair';
 const nativePlan = { ...plan, driver: 'native' };
+const channel = 'MyClawGuidedProgress';
+
+function step(phase: string, session = plan.session) {
+  DeviceEventEmitter.emit(channel, { session, phase });
+}
 
 async function grant() {
   await act(async () => {
     sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'pair.granted', deviceId: 'native', token: 'test-token' }) });
   });
 }
+
+test('native progress accepts only the current session, even before the first render, and skips absent steps', async () => {
+  NativeModules.EasySsh = { ...ssh, nativeInstall: true, nativeCare: true };
+  ssh.inspect.mockResolvedValueOnce({ ...nativePlan, mode: 'resume' });
+  let finish!: (value: { url: string }) => void;
+  ssh.apply.mockImplementationOnce(() => {
+    step('verify');
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await enterAccess(chooseNative);
+  await press(resumeNative);
+  expect(texts()).toContain(fr ? 'Vérification du VPS' : 'Checking the VPS');
+  await act(async () => {
+    step('download');
+    step('download');
+    step('initialize');
+    step('pair', 'stale');
+    step('raw terminal output');
+    DeviceEventEmitter.emit(channel, null);
+  });
+  expect(texts()).toContain('Chromium');
+  for (const hidden of [plan.session, password, 'raw terminal output', fr ? 'Initialisation du VPS' : 'Waiting for first boot']) {
+    expect(texts()).not.toContain(hidden);
+  }
+  await act(async () => { step('updates'); });
+  expect(texts()).toContain(fr ? 'Correctifs de sécurité' : 'Security updates');
+  expect(texts().split('\n').filter(t => t === (fr ? 'Installation de MyClaw' : 'Installing MyClaw'))).toHaveLength(1);
+  await act(async () => { step('pair'); });
+  expect(texts()).toContain(fr ? 'Préparation de la connexion' : 'Preparing to pair');
+  expect(sockets).toHaveLength(0);
+  await act(async () => { finish({ url: 'https://' + host + '/pair#0123ABCD' }); });
+  expect(texts()).not.toContain(fr ? 'Temps écoulé' : 'Time elapsed');
+  await grant();
+  expect(pairingStatus().phase).toBe('granted');
+});
+
+test('a silent native receiver shows elapsed time without inferring any server step', async () => {
+  NativeModules.EasySsh = { ...ssh, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce(nativePlan);
+  let fail!: (reason: unknown) => void;
+  ssh.apply.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  await enterAccess(chooseNative);
+  jest.useFakeTimers();
+  try {
+    await press(installNative);
+    expect(texts()).toContain(fr ? 'Envoi au VPS' : 'Sending the installer');
+    await act(async () => { jest.advanceTimersByTime(65000); });
+    expect(texts()).toContain('01:05');
+    expect(texts()).toContain(fr ? 'En attente du VPS' : 'Waiting for the VPS');
+    await act(async () => { step('updates'); });
+    expect(texts()).not.toContain(fr ? 'Étapes précédentes' : 'Previous steps');
+    await act(async () => { step('packages'); });
+    expect(texts()).toContain(fr ? 'Installation des paquets Linux' : 'Installing Linux packages');
+    await act(async () => { fail({ code: 'E_EASY_EXIT_41' }); });
+    await act(async () => { step('start'); });
+    expect(texts()).toContain('APT');
+    expect(texts()).not.toContain('01:05');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('leaving during native setup detaches the progress listener before the SSH reply', async () => {
+  NativeModules.EasySsh = { ...ssh, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce(nativePlan);
+  let finish!: (value: { url: string }) => void;
+  ssh.apply.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await enterAccess(chooseNative);
+  const listen = jest.spyOn(DeviceEventEmitter, 'addListener');
+  try {
+    await press(installNative);
+    const index = listen.mock.calls.findIndex(([name]) => name === channel);
+    const remove = jest.spyOn(listen.mock.results[index]!.value, 'remove');
+    await act(async () => tree.unmount());
+    expect(remove).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ url: 'https://' + host + '/pair#0123ABCD' }); });
+    expect(sockets).toHaveLength(0);
+  } finally {
+    listen.mockRestore();
+  }
+});
 
 test.each(['fresh', 'resume'])('native %s reviews the service and pairs without a Docker protection handoff', async mode => {
   NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true };

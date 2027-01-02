@@ -58,6 +58,12 @@ device credential and waits for the server to report its available models.
 The phone closes SSH and continues to AI setup. The Linux installer uses systemd, the standard
 MyClaw update timer, nginx and automatic certificate renewal. No recovery kit is required here.
 
+During native setup, the phone shows elapsed time and the latest step reported by the VPS,
+from checking the installer to preparing the invitation. A retry can skip steps. Some steps
+can take several minutes. Older installer packages may show only the waiting message and timer.
+The timer runs on the phone and cannot confirm the server is still connected. Pairing starts
+only after the phone receives and verifies the invitation.
+
 On a new VPS, native setup can wait up to 15 minutes for the provider’s initialization
 (cloud-init) before a deployment of up to 40 minutes. The Android transfer and installation
 request times out after one hour, plus up to ten minutes when native maintenance is bundled. Keep MyClaw open. If initialization is still pending or
