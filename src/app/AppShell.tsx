@@ -240,7 +240,7 @@ import { multiServerSupported, serversStore } from '../core/servers';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PairingScreen, usePairing } from './PairingScreen';
 import { cancelPairing } from '../core/pairingClient';
-import { finishServerCare } from './ServerCare';
+import { ProtectionStep } from './ServerCare';
 import { subscribeAPNs, enableAPNs, subscribeNotificationOpen, setVisiblePushThread, invalidateAPNs } from '../core/apns';
 import { clearAllDrafts } from '../core/drafts';
 import { AgentsSettingsScreen } from './AgentsSettingsScreen';
@@ -471,6 +471,7 @@ export function AppShell(): React.JSX.Element {
   const guidedBuild = !!guidedInstaller();
   const setupShown = useRef(false);
   const [setupGate, setSetupGate] = useState<'checking' | 'guided' | 'standard' | null>(null);
+  const [protectionUrl, setProtectionUrl] = useState<string>();
   const [welcome, setWelcome] = useState<GuidedWelcomeInfo & { thread: string }>();
   const unauthorizedHandled = useRef(false);
   /** The address setting's writer, defined further down, for the pairing effect below. */
@@ -488,10 +489,10 @@ export function AppShell(): React.JSX.Element {
         // Keep the pairing page covered while the first catalogue is in flight.
         // A server which already has a working model can go straight to chat.
         setupShown.current = false;
+        setProtectionUrl(pairing.protection === 'protect' ? pairing.url : undefined);
         setSettingsPage('setup');
         setSetupGate('checking');
       }
-      finishServerCare(pairing.url);
       getDeviceInfo().then(setDeviceInfo).catch(() => setDeviceInfo(null));
     }
   }, [pairing, guidedBuild]);
@@ -505,6 +506,7 @@ export function AppShell(): React.JSX.Element {
       unauthorizedHandled.current = true;
       invalidateAPNs();
       setDeviceInfo(null);
+      setProtectionUrl(undefined);
       setSetupGate(null);
       setSettingsOpen(false);
       setPairingOpen(true);
@@ -2424,7 +2426,7 @@ export function AppShell(): React.JSX.Element {
   // Decided on the launch's first answer only: a model lost mid-session (a sign-out, a key removed)
   // must not pull the owner off the page they are on.
   useEffect(() => {
-    if (setupShown.current || !hasCatalog || pairingOpen) return;
+    if (setupShown.current || !hasCatalog || pairingOpen || protectionUrl) return;
     setupShown.current = true;
     if (guidedBuild) {
       // Older versions recorded a skip on the checklist, even though no AI
@@ -2442,7 +2444,7 @@ export function AppShell(): React.JSX.Element {
     if (prefs.get().setupSkipped.includes('model')) return;
     setSettingsPage('setup');
     setSetupGate('standard');
-  }, [hasCatalog, beginGuidedSetup, canChat, guidedBuild, pairingOpen, setupGate]);
+  }, [hasCatalog, beginGuidedSetup, canChat, guidedBuild, pairingOpen, protectionUrl, setupGate]);
   useEffect(() => {
     // The full provider editor can also finish selecting a model.
     if (setupGate === 'guided' && canChat) setSettingsPage('setup');
@@ -4709,7 +4711,10 @@ export function AppShell(): React.JSX.Element {
           />
   );
 
-  const setupPage = setupGate === 'guided' || setupGate === 'checking' ? (
+  const setupPage = protectionUrl ? (
+    <ProtectionStep key={protectionUrl} url={protectionUrl} backHandle={profileBack}
+      onContinue={() => setProtectionUrl(undefined)} />
+  ) : setupGate === 'guided' || setupGate === 'checking' ? (
     <GuidedSetup
       backHandle={profileBack}
       hasThread={!!activeThread}

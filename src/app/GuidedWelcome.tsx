@@ -44,7 +44,7 @@ export function GuidedWelcome({ info, onSuggest }: {
       keyboardShouldPersistTaps="handled">
       <View style={styles.status}>
         <CheckIcon size={16} tone="accent" />
-        <Text style={styles.caption}>{fr ? 'Configuration terminée' : 'Setup complete'}</Text>
+        <Text style={styles.caption}>{fr ? 'Assistant configuré' : 'Assistant configured'}</Text>
       </View>
       <Text style={styles.title} accessibilityRole="header">
         {fr ? name ? `Bonjour ${name} !` : 'Bonjour !' : name ? `Hello, ${name}!` : 'Hello!'}

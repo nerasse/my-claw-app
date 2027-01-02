@@ -16,6 +16,7 @@ import { isValidServerUrl } from './serverUrl';
  * is separate from `connection` on purpose: it carries no credentials and never joins the chat.
  */
 
+export type ProtectionChoice = 'protect' | 'defer';
 export type PairingStatus =
   | { phase: 'idle' }
   | { phase: 'connecting'; url: string }
@@ -23,7 +24,7 @@ export type PairingStatus =
   /** Asking for access: the code and digits a paired device approves, and whether one is looking. */
   | { phase: 'asking'; code: string; verification: string; expiresAt: number; seen: boolean }
   /** `url` is the socket address the app now talks to, which is what the address setting should hold. */
-  | { phase: 'granted'; deviceId: string; url: string; diskFreeMiB?: number }
+  | { phase: 'granted'; deviceId: string; url: string; diskFreeMiB?: number; protection?: ProtectionChoice }
   | { phase: 'error'; reason: string };
 
 type Listener = (status: PairingStatus) => void;
@@ -56,6 +57,11 @@ export function onPairingStatus(listener: Listener): () => void {
  * on, e.g. `http://10.0.0.5:8080`; the ws(s) endpoint is derived from it.
  */
 export function startPairing(baseUrl: string, code: string, diskFreeMiB?: number): void {
+  startGuidedPairing(baseUrl, code, undefined, diskFreeMiB);
+}
+
+// The choice belongs to this local attempt. Never trust a server frame to request protection.
+export function startGuidedPairing(baseUrl: string, code: string, protection?: ProtectionChoice, diskFreeMiB?: number): void {
   // A claim URL from a QR looks like https://host/pair#CODE. The fragment is already stripped by
   // PairScanner; a hand-typed value may still carry it.
   const cleaned = code.trim().toUpperCase().replace(/[\s-]/g, '').split('#')[0] ?? '';
@@ -64,7 +70,7 @@ export function startPairing(baseUrl: string, code: string, diskFreeMiB?: number
     return;
   }
   asked = null;
-  open(baseUrl, cleaned, diskFreeMiB);
+  open(baseUrl, cleaned, diskFreeMiB, protection);
 }
 
 /**
@@ -97,7 +103,7 @@ function send(frame: Record<string, unknown>): void {
  * A socket either claims an invitation or asks another device for approval.
  * A fast local server may already have opened it before the handlers were set.
  */
-function open(baseUrl: string, invitation?: string, diskFreeMiB?: number): void {
+function open(baseUrl: string, invitation?: string, diskFreeMiB?: number, protection?: ProtectionChoice): void {
   const session = ++generation;
   if (socket) {
     try {
@@ -186,7 +192,7 @@ function open(baseUrl: string, invitation?: string, diskFreeMiB?: number): void 
       return;
     }
     const chatUrl = pairingUrl.replace('/my-claw-app/pair', '/my-claw-app');
-    set({ phase: 'granted', deviceId, url: chatUrl, diskFreeMiB });
+    set({ phase: 'granted', deviceId, url: chatUrl, diskFreeMiB, protection });
     // Reconnect the chat socket against the same origin with the new, server-minted identity.
     connection.connect(chatUrl);
   };

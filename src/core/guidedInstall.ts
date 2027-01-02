@@ -1,6 +1,8 @@
 import { NativeModules, Platform } from 'react-native';
 import { deviceBridge } from './nativeBridge';
 
+export const frenchGuided = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('fr');
+
 export type ServerForm = { host: string; user: string; port: string; domain: string };
 export type SshTarget = { host: string; user: string; port: number };
 export type InstallTarget = SshTarget & { domain: string };
@@ -20,7 +22,8 @@ export interface Installer {
   afterPair?(url: string): Promise<boolean | null>;
   manage?(url: string, action: 'available' | 'status' | 'backup' | 'renew' | 'restart'): Promise<boolean | string>;
   probe(target: SshTarget): Promise<HostIdentity>;
-  inspect(options: InstallTarget & { fingerprint: string; password: string }): Promise<Inspection>;
+  inspect(options: InstallTarget & { fingerprint: string; password: string; protectionUrl?: string }): Promise<Inspection>;
+  protectExisting?(options: { session: string; url: string }): Promise<boolean>;
   apply(options: { session: string; protect?: boolean }): Promise<{ url: string; diskFreeMiB?: number }>;
   close(options: { session: string }): Promise<void>;
 }

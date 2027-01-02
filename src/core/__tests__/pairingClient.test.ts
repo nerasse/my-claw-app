@@ -80,12 +80,13 @@ describe('pairingClient', () => {
     startPairing('http://10.0.0.5:8080', 'GW6E73PK');
     const ws = FakeWebSocket.instances[0]!;
     ws.open();
-    ws.server({ type: 'pair.granted', deviceId: 'app-abc1', owner: 'neras', name: 'Phone', token: 'the-token' });
+    // An unsolicited field on an ordinary grant cannot authorize host protection.
+    ws.server({ type: 'pair.granted', deviceId: 'app-abc1', owner: 'neras', name: 'Phone', token: 'the-token', protection: 'protect' });
 
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(bridge.adoptCredentials).toHaveBeenCalledWith('app-abc1', 'the-token', 'http://10.0.0.5:8080');
     expect((connection as unknown as { connect: jest.Mock }).connect).toHaveBeenCalledWith('ws://10.0.0.5:8080/my-claw-app');
-    expect(pairingStatus()).toMatchObject({ phase: 'granted', deviceId: 'app-abc1' });
+    expect(pairingStatus()).toMatchObject({ phase: 'granted', deviceId: 'app-abc1', protection: undefined });
 
     cancelPairing();
     expect(pairingStatus()).toEqual({ phase: 'idle' });

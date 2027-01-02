@@ -41,7 +41,11 @@ installing Docker if needed, starting MyClaw and Chromium, and publishing HTTPS.
 host networking. The certificate identifies your domain or IP publicly. Read the
 [Let’s Encrypt terms](https://letsencrypt.org/repository/) before accepting. Keep the app open.
 The first invitation comes back on SSH. The normal pairing client claims it over WSS, stores the
-device credential and waits for the server to report its available models.
+device credential and waits for the server to report its available models. The guided Android
+build recommends **Install and protect** or **Resume and protect**. Keep the provider console
+available for the [recovery check](#protect-the-vps-on-android). The result appears before AI
+setup, even if a model is already configured. To defer the changes, choose **Protect later**
+and acknowledge the SSH risk. An ordinary invitation never starts protection.
 
 ## Finish setup
 
@@ -70,17 +74,38 @@ Never paste a password, fingerprint confirmation, invitation or private key in a
 The installer does not grant the AI access to SSH. Installation alone does not configure the
 provider firewall, a recovery key or periodic off-server backups.
 
-## Optional protection on Android
+## Protect the VPS on Android
 
-Select **Protect my VPS** when reviewing a fresh server. Keep the provider's virtual screen or
-serial console open. An SSH terminal in a browser cannot verify independent recovery.
-After the phone is paired, a short-lived SSH session provisions a restricted maintenance key.
-Save the console password and age identity securely outside the phone. The recovery dialog allows
-selection, so avoid clipboard history or sync. Sign in as `myclaw-admin` in the provider console,
-run `sudo /usr/local/sbin/myclaw-guided` and wait for recovery verification before accepting.
-The host then disables SSH password and root logins, enables a host input filter
-and requires another key login. If it cannot confirm within ten minutes the server schedules a rollback.
-Use the console to check access after any interruption. Never assume protection succeeded silently.
+Use this only on a dedicated Guided VPS. Open your provider's virtual screen or serial console.
+An SSH terminal in a browser cannot verify independent recovery. If no independent console is
+available, defer and secure the server separately. iOS does not implement host management.
+
+- **During installation** the phone briefly keeps its verified administrator session through
+  pairing. If the handoff expires or setup is interrupted, use the existing server flow.
+- **Already paired** update the app in place and connect to the intended profile. Choose
+  **Settings → My VPS → Protect my VPS**. The address comes from the current secure connection.
+  Check the SSH port and account, independently compare the host fingerprint and enter the
+  current SSH password. Review the plan, then choose **Enable protection**. The check does not
+  invoke the installer, issue an invitation or edit chat data. Updating the app alone makes
+  no host changes. A missing key on this phone cannot establish whether the VPS is protected.
+
+The Android check requires a ready installation and a recognized set of management tools.
+It accepts the bundled set and the first Guided 0.7.224 set. Older health checks can require
+the pairing page to be available. Do not reopen pairing, disable a firewall or enable password
+access to bypass a refusal. A second phone cannot replace the original maintenance enrollment.
+
+1. The phone provisions and tests a restricted maintenance key. Save the console password
+   and age identity securely outside the phone and VPS. Avoid clipboard history or sync.
+2. Sign in as `myclaw-admin` in the provider console and run `sudo /usr/local/sbin/myclaw-guided`.
+   Wait for **Recovery verified**, type `exit` and confirm in the app within six minutes.
+3. The server disables SSH password and root logins and enables a host input filter. The phone
+   confirms over a separate key login. Background security updates and encrypted local backups
+   are enabled. Check the provider firewall and Docker forwarding separately.
+
+If interrupted, keep the kit and check access from the console. The server schedules rollback
+ten minutes after enrollment if unconfirmed. Keep the console available even after this deadline.
+If the phone has a pending key, use **Check server** first. Only retry after rollback completes
+and your original access works. A working chat cannot confirm the server's SSH policy.
 
 **Settings → My VPS** checks health, disk and local backup time. It can start a backup, restart the
 engine and browser or request a certificate renewal check. Backups and restarts interrupt sessions.
@@ -96,7 +121,7 @@ backups are on the VPS. Copy them off the machine and verify recovery separately
   once. A changed key, unexpected origin, incompatible plan or occupied server aborts the flow.
   No shell input from the UI is executable. Credentials and remote diagnostics stay out of error text.
 - The [JSch notices](../android/app/src/main/assets/notices/jsch.md) ship in the APK.
-- Run `node node_modules/jest/bin/jest.js --runInBand guidedInstall pairingScreen pairingClient ConnectServer`.
+- Run `node node_modules/jest/bin/jest.js --runInBand guidedInstall GuidedSetup serverCare pairingScreen pairingClient ConnectServer`.
   These tests use a mocked SSH bridge. Before distribution, run the signed build on a real phone,
   verify the certificate from another network and test a network interruption, a changed host key,
   a rejected busy VPS and recovery after a failed first pairing.
