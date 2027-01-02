@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { BackButton, headerStyle } from '../components/BackButton';
 import {
-  emptyProfile, frenchGuided as fr, installClaim, installFailure, installTarget,
+  emptyProfile, frenchGuided as fr, installClaim, installFailure, installTarget, nativeCareLimits, nativeCarePlan, nativeCareWait,
   type HostIdentity, type Inspection, type Installer, type ServerForm,
 } from '../core/guidedInstall';
 import { cancelPairing, pairingStatus, startGuidedPairing, type PairingStatus, type ProtectionChoice } from '../core/pairingClient';
@@ -73,6 +73,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
   const supportsNative = Platform.OS === 'android' && installer.nativeInstall === true;
   const [runtime, setRuntime] = useState<Runtime>(supportsNative ? 'native' : 'docker');
   const native = runtime === 'native';
+  const nativeCare = native && installer.nativeCare === true;
   const canProtect = !native && Platform.OS === 'android' && installer.management === true;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<Operation>();
@@ -204,7 +205,13 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
         if (!session || review?.session !== session) throw new Error();
         // Only Docker with host management accepts a protection choice.
         if (canProtect !== !!protection || (protection === 'defer' && page !== 'defer')) throw new Error();
-        const result = await installer.apply(protection === 'protect' ? { session, protect: true } : { session });
+        // Native maintenance uses this reviewed connection. Its optional report
+        // stays in My VPS, separate from the invitation and AI onboarding.
+        const result = await installer.apply({
+          session,
+          ...(nativeCare ? { nativeCare: true } : {}),
+          ...(protection === 'protect' ? { protect: true } : {}),
+        });
         if (protection !== 'protect') pending.current = undefined;
         if (signal.aborted) return;
         const code = installClaim(result.url, target.domain);
@@ -245,6 +252,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
             {busy === 'apply' && <Text style={styles.hint}>
               {native ? nativeSetupHint : 'Keep MyClaw open. Setup can take several minutes. If interrupted, check the same server again to resume.'}
             </Text>}
+            {busy === 'apply' && nativeCare && <Text style={styles.hint}>{nativeCareWait}</Text>}
             {page === 'pair' && <Action label="Cancel pairing" onPress={back} secondary />}
           </View>
         ) : page === 'welcome' ? (
@@ -356,12 +364,23 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
                 <Text style={styles.hint}>{fr
                   ? 'Ce téléphone se connectera automatiquement. Tu pourras ensuite configurer ton IA. Le VPS et les éventuels frais d’IA restent à ta charge.'
                   : 'This phone pairs automatically. Next, choose and set up your AI. You pay for the VPS and any AI services you choose.'}</Text>
-                <View style={styles.card}>
-                  <Text style={styles.title}>{fr ? 'Sécurité du VPS à ta charge' : 'You manage VPS security'}</Text>
-                  <Text style={styles.hint}>{fr
-                    ? 'L’installation ne modifie ni SSH ni le pare-feu et ne configure aucune sauvegarde. Conserve tes accès SSH et à la console de l’hébergeur. Sécurise le VPS et configure tes sauvegardes séparément.'
-                    : 'Setup leaves SSH and the firewall unchanged and creates no backups. Keep access to SSH and your provider’s console. Secure the VPS and set up backups separately.'}</Text>
-                </View>
+                {nativeCare ? (
+                  <View style={styles.card}>
+                    <Text style={styles.title}>{fr ? 'Mises à jour de sécurité Linux' : 'Linux security updates'}</Text>
+                    <Text style={styles.hint}>{nativeCarePlan}</Text>
+                    <Text style={styles.hint}>{nativeCareLimits}</Text>
+                    <Text style={styles.hint}>{fr
+                      ? 'Consulte le résultat dans Réglages → Mon VPS. Tu pourras y reprendre les vérifications.'
+                      : 'See the result in Settings → My VPS. You can run the checks again there.'}</Text>
+                  </View>
+                ) : (
+                  <View style={styles.card}>
+                    <Text style={styles.title}>{fr ? 'Sécurité du VPS à ta charge' : 'You manage VPS security'}</Text>
+                    <Text style={styles.hint}>{fr
+                      ? 'L’installation ne modifie ni SSH ni le pare-feu et ne configure aucune sauvegarde. Conserve tes accès SSH et à la console de l’hébergeur. Sécurise le VPS et configure tes sauvegardes séparément.'
+                      : 'Setup leaves SSH and the firewall unchanged and creates no backups. Keep access to SSH and your provider’s console. Secure the VPS and set up backups separately.'}</Text>
+                  </View>
+                )}
               </>
             ) : (
               <>

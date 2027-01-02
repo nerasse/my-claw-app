@@ -150,8 +150,8 @@ export function ProtectExisting({ installer, host, url, recovery, onEditing, onF
       {step === 'intro' ? (
         <>
           <Text style={styles.hint}>{recovery ? rollback
-            : fr ? 'Ce téléphone ne gère pas la protection de ce VPS. Si tu l’as installé avec MyClaw Guided, tu peux la configurer ici sans réinstaller MyClaw.'
-            : 'This phone does not manage VPS protection. If you installed with MyClaw Guided, you can set it up here without reinstalling MyClaw.'}</Text>
+            : fr ? 'Si tu as installé ce VPS en mode Docker avec MyClaw Guided, tu peux activer la protection sans réinstaller MyClaw. Si tu as reçu une invitation, aucune action n’est nécessaire.'
+            : 'If you installed this VPS with MyClaw Guided in Docker mode, you can enable protection without reinstalling MyClaw. If you joined by invitation, no action is needed.'}</Text>
           <Action label={recovery ? fr ? 'Réessayer après le retour arrière' : 'Retry after rollback'
             : fr ? 'Protéger mon VPS' : 'Protect my VPS'}
             onPress={() => { onEditing(true); setStep('access'); }} />

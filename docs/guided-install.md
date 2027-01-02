@@ -32,7 +32,8 @@ From an empty profile choose the installation for your server.
   account. Choose this for a fresh machine with no Docker installation, or to resume a native
   install at its original address. The assistant can use that Linux account's files and programs,
   including its private workspace and provider credentials. It has no automatic administrator
-  access. This choice does not harden SSH, configure the firewall, patch the OS or set up backups.
+  access. Compatible builds can [enable automatic Linux updates](#native-maintenance-on-android).
+  SSH, firewall rules and backups remain your responsibility.
 - **Install with Docker Guided** keeps the existing container layout. Choose this to resume a
   Docker install. Older builds with a Docker-only package call it **Install on my VPS**.
 - **Join an existing server** pairs without installing. App updates do not migrate servers.
@@ -59,10 +60,20 @@ MyClaw update timer, nginx and automatic certificate renewal. No recovery kit is
 
 On a new VPS, native setup can wait up to 15 minutes for the provider’s initialization
 (cloud-init) before a deployment of up to 40 minutes. The Android transfer and installation
-request times out after one hour. Keep MyClaw open. If initialization is still pending or
+request times out after one hour, plus up to ten minutes when native maintenance is bundled. Keep MyClaw open. If initialization is still pending or
 APT is busy, wait a few minutes, then check the same server again from the same profile. Verify the fingerprint
 and review the new plan. If cloud-init failed, dpkg needs repair or the installer cannot safely
 resume, keep the VPS intact and have the issue checked before retrying.
+
+### Native maintenance on Android
+
+When the bundled receiver supports maintenance, the native confirmation covers checks and conditional activation of distribution security updates. They run over the verified SSH session before the invitation is issued. A deferred or unavailable update does not interrupt AI setup. A different installation identity, exposed private port or successful anonymous health request stops the operation. Inviting another device does not give it an administrator login.
+
+On the installing profile, open **Settings → My VPS** for the last local check and its time. This is a snapshot. Running a check or enabling updates uses a new, one-time SSH login with root or an administrator with passwordless sudo. The app does not save the SSH password. It binds the SSH fingerprint and port to the installed profile and server URL. Earlier builds did not save a fingerprint. Compare it independently with the provider before the first login. A lost response calls for another check. No reinstallation or new invitation is needed.
+
+Automatic scheduling, recent successful execution and a reboot requested by the OS are separate signals. The installer does not change SSH or firewall policy, arrange backups or schedule reboots. Distribution updates may restart services. Keep independent administrator access. Key-only logins cannot currently use this password form. Do not weaken SSH settings for the app. A package without native maintenance support keeps the older flow.
+
+### Docker
 
 **Docker mode** installs Docker if needed and changes host networking. On Android the guided
 build recommends **Install and protect** or **Resume and protect**. Keep the provider console

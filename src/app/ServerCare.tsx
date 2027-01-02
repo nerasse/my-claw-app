@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, Text, View }
 import { frenchGuided as fr, guidedInstaller, installTarget, type Installer } from '../core/guidedInstall';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
 import { ProtectExisting } from './ProtectExisting';
+import { NativeCare } from './NativeCare';
 import { Action as SetupAction } from './GuidedInstallScreen';
 
 async function finishServerCare(url: string): Promise<boolean> {
@@ -67,13 +68,13 @@ export function describeStatus(value: unknown): string {
 
 export function ServerCare({ url }: { url: string }) {
   const installer = guidedInstaller();
-  if (Platform.OS !== 'android' || !installer?.management || !installer.manage) return null;
+  if (Platform.OS !== 'android' || !installer?.manage || (!installer.management && !installer.nativeCare)) return null;
   const host = /^wss:\/\/([a-z0-9.-]+)\/my-claw-app$/.exec(url)?.[1];
   if (!host || !installTarget({ host, user: 'root', port: '22', domain: host }) || url !== `wss://${host}/my-claw-app`) return null;
   return <ServerCard key={url} installer={installer} url={url} host={host} />;
 }
 
-type Availability = 'enabled' | 'pending' | 'offer' | 'hidden';
+type Availability = 'enabled' | 'pending' | 'offer' | 'native' | 'hidden';
 
 function ServerCard({ installer, url, host }: { installer: Installer; url: string; host: string }) {
   const styles = useThemedStyles(createStyles);
@@ -90,6 +91,11 @@ function ServerCard({ installer, url, host }: { installer: Installer; url: strin
     // about protection on the host or enrollment by a different phone.
     installer.manage?.(url, 'available').then(result => {
       if (!open) return;
+      if (result === 'native') {
+        if (installer.nativeCare === true && installer.nativeReport && installer.nativeMaintain) setAvailability('native');
+        return;
+      }
+      if (!installer.management) return;
       if (result === true) setAvailability('enabled');
       else if (result === 'pending') setAvailability('pending');
       else if (result === false && installer.protectExisting) setAvailability('offer');
@@ -130,6 +136,7 @@ function ServerCard({ installer, url, host }: { installer: Installer; url: strin
     <View style={styles.card}>
       <Text style={styles.title}>{fr ? 'Mon VPS' : 'My VPS'}</Text>
       <Text style={styles.hint}>{host}</Text>
+      {availability === 'native' && <NativeCare installer={installer} host={host} url={url} />}
       {busy || message ? <Text style={styles.hint} accessibilityLiveRegion="polite">
         {busy ? fr ? 'Connexion au serveur…' : 'Contacting server…' : message}
       </Text> : null}

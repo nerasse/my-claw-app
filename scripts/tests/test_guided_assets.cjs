@@ -75,8 +75,44 @@ test('Android refuses partial, duplicate or invalid native scripts before stagin
 });
 
 test('iOS staging ignores native bootstraps in a dual-runtime package', t => {
-  const {assets, stage} = fixture(t);
-  const bytes = stage(native, '--ios');
+  const {base, assets, stage} = fixture(t);
+  writeFileSync(join(base, 'native/care.py'), '#!/usr/bin/python3\n');
+  const bytes = stage([...native, 'native/care.py'], '--ios');
   assert.deepEqual(readdirSync(assets).sort(), [...docker, 'myclaw-easy.bin'].sort());
   assert.deepEqual(readFileSync(join(assets, 'myclaw-easy.bin')), bytes);
+});
+
+test('Android stages the reviewed native care helper verbatim and clears stale capability on downgrade', t => {
+  const {base, assets, stage} = fixture(t);
+  const helper = 'native/care.py';
+  const installed = join(assets, 'native-care.py');
+  writeFileSync(join(base, helper), '#!/usr/bin/env python3\n# care fixture\n');
+  const receiver = join(base, 'native/receive.sh');
+  const legacy = readFileSync(receiver);
+  writeFileSync(receiver, '#!/usr/bin/env bash\n# native-care-v1\n');
+  assert.throws(() => stage(native), /Missing native care helper/);
+  const bytes = stage([...native, helper]);
+  assert.deepEqual(readFileSync(installed), readFileSync(join(base, helper)));
+  assert.deepEqual(readFileSync(join(assets, 'myclaw-easy.bin')), bytes);
+  // The earlier diagnostic package includes care.py but cannot enable Linux updates.
+  writeFileSync(receiver, legacy);
+  stage([...native, helper]);
+  assert.equal(existsSync(installed), false);
+  assert.deepEqual(readFileSync(join(assets, 'native-receive.sh')), legacy);
+  stage(native);
+  assert.equal(existsSync(installed), false);
+  assert.equal(existsSync(join(assets, 'native-receive.sh')), true);
+});
+
+test('no Android care capability for a partial, duplicate or invalid helper', t => {
+  const {base, assets, stage} = fixture(t);
+  const helper = 'native/care.py';
+  writeFileSync(join(base, helper), '#!/usr/bin/python3\n');
+  assert.throws(() => stage([helper]), /Incomplete or duplicate native bootstrap/);
+  assert.throws(() => stage([...native, helper, helper]), /Duplicate native care helper/);
+  for (const body of ['#!/usr/bin/env bash\n', '#!/usr/bin/python3\ninvalid\0']) {
+    writeFileSync(join(base, helper), body);
+    assert.throws(() => stage([...native, helper]), /Invalid native care helper/);
+  }
+  assert.equal(existsSync(assets), false);
 });

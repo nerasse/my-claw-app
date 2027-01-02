@@ -7,6 +7,8 @@ export type ServerForm = { host: string; user: string; port: string; domain: str
 export type SshTarget = { host: string; user: string; port: number };
 export type InstallTarget = SshTarget & { domain: string };
 export type HostIdentity = { fingerprint: string; algorithm: string };
+export type NativeReport = { report?: string; checkedAt?: number; fingerprint?: string; port?: number };
+export type NativeAction = 'health' | 'enable';
 export type Inspection = {
   session: string;
   distro: 'ubuntu' | 'debian';
@@ -19,13 +21,18 @@ export type Inspection = {
 export interface Installer {
   available: boolean;
   nativeInstall?: boolean;
+  nativeCare?: boolean;
+  nativeReport?(url: string): Promise<NativeReport>;
+  nativeMaintain?(options: InstallTarget & {
+    url: string; fingerprint: string; password: string; action: NativeAction;
+  }): Promise<string>;
   management?: boolean;
   afterPair?(url: string): Promise<boolean | null>;
   manage?(url: string, action: 'available' | 'status' | 'backup' | 'renew' | 'restart'): Promise<boolean | string>;
   probe(target: SshTarget): Promise<HostIdentity>;
   inspect(options: InstallTarget & { fingerprint: string; password: string; protectionUrl?: string; runtime?: 'native' }): Promise<Inspection>;
   protectExisting?(options: { session: string; url: string }): Promise<boolean>;
-  apply(options: { session: string; protect?: boolean }): Promise<{ url: string; diskFreeMiB?: number }>;
+  apply(options: { session: string; protect?: boolean; nativeCare?: boolean }): Promise<{ url: string; diskFreeMiB?: number; care?: string }>;
   close(options: { session: string }): Promise<void>;
 }
 
@@ -116,6 +123,16 @@ const stopNative = frenchGuided
   ? 'Ne réinitialise pas le VPS. Demande à ton hébergeur de vérifier le problème avant de reprendre.'
   : 'Do not reset the VPS. Ask your provider to check the issue before resuming.';
 
+export const nativeCarePlan = frenchGuided
+  ? 'MyClaw vérifiera le VPS et activera les correctifs de sécurité Linux automatiques si possible. Certains services pourront redémarrer. MyClaw ne programme aucun redémarrage du VPS.'
+  : 'MyClaw will check the VPS and enable automatic Linux security updates when possible. Some services may restart. MyClaw will not schedule a VPS reboot.';
+export const nativeCareWait = frenchGuided
+  ? 'La configuration des correctifs Linux peut prendre jusqu’à 10 minutes.'
+  : 'Setting up Linux security updates can take up to 10 minutes.';
+export const nativeCareLimits = frenchGuided
+  ? 'SSH et le pare-feu restent inchangés. Un mot de passe exposé reste un risque. Conserve tes accès et configure tes sauvegardes séparément.'
+  : 'SSH and the firewall stay unchanged. An exposed password remains a risk. Keep your login details and set up backups separately.';
+
 // Exit codes are scoped to the installer. In particular, 37 means already paired only for Docker.
 const nativeHints: Record<string, string> = {
   DOCKER: incompatibleNative,
@@ -149,6 +166,12 @@ const nativeHints: Record<string, string> = {
   EXIT_44: frenchGuided
     ? 'L’état de l’installation ne permet pas une reprise sûre. Ne réinitialise pas le VPS. Vérifie le profil et l’adresse du serveur, puis demande de l’aide.'
     : 'Setup cannot safely resume from the current installation state. Do not reset the VPS. Check the profile and server address, then ask for help.',
+  EXIT_45: frenchGuided
+    ? 'Impossible de confirmer cette installation native de MyClaw. Vérifie l’identité du serveur et l’installation avant de continuer.'
+    : 'Could not verify this native MyClaw installation. Check the server identity and installation before continuing.',
+  EXIT_46: frenchGuided
+    ? 'Un service privé ou son contrôle d’accès présente un risque. Arrête-toi ici et fais vérifier le serveur avant de continuer.'
+    : 'A private service or its access controls may be unsafe. Stop here and have the server checked before continuing.',
 };
 
 export function installFailure(error: unknown, operation: 'probe' | 'inspect' | 'apply', runtime: 'native' | 'docker' = 'docker'): string {

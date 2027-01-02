@@ -30,9 +30,12 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
   private fun supports(runtime: InstallRuntime) =
     files.containsAll(listOf(runtime.check, runtime.receive, "myclaw-easy.bin"))
 
+  private val supportsCare get() = supports(InstallRuntime.NATIVE) && "native-care.py" in files
+
   override fun getConstants(): Map<String, Any> = mapOf(
     "available" to supports(InstallRuntime.DOCKER),
     "nativeInstall" to supports(InstallRuntime.NATIVE),
+    "nativeCare" to supportsCare,
     "management" to files.contains("check-protection.py"))
 
   private class Pending(val connection: Session, val domain: String, val review: String, val root: Boolean,
@@ -100,8 +103,14 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       "native" -> InstallRuntime.NATIVE
       else -> throw SetupFailure("UNSUPPORTED")
     }
-    if (!supports(runtime) || (runtime == InstallRuntime.NATIVE && (protectionOnly || wantsProtection(opts)))) {
+    if (!supports(runtime) || opts.hasKey("nativeCare") ||
+      (runtime == InstallRuntime.NATIVE && (protectionOnly || wantsProtection(opts)))) {
       throw SetupFailure("UNSUPPORTED")
+    }
+    if (runtime == InstallRuntime.NATIVE) {
+      // Re-running setup against a known endpoint must not silently replace its SSH identity.
+      DeviceCredentials.nativeInstall(context, profile, "wss://$domain/my-claw-app")
+        ?.pending(opts.getString("fingerprint"), opts.getInt("port"))
     }
     if (protectionOnly) {
       requireProfile(profile, domain, opts.getString("protectionUrl"))
@@ -200,7 +209,9 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       // Only inspect chooses the pair of scripts. A consumed review cannot change runtime.
       val protect = wantsProtection(opts)
       val isNative = item.runtime == InstallRuntime.NATIVE
-      if (opts.hasKey("runtime") || opts.hasKey("protectionUrl") || (isNative && protect)) {
+      val withCare = opts.hasKey("nativeCare") && opts.getBoolean("nativeCare")
+      if (opts.hasKey("runtime") || opts.hasKey("protectionUrl") || (isNative && protect) ||
+        (withCare && (!isNative || !supportsCare))) {
         throw SetupFailure("UNSUPPORTED")
       }
       activity?.runOnUiThread {
@@ -213,18 +224,22 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       require(data.size in 1..10000000)
       val digest = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
       val script = asset(item.runtime.receive).toString(Charsets.UTF_8).replace("'", "'\\''")
-      val args = "-c '" + script + "' easy " + item.domain + " " + item.review + " " + digest
-      // Native setup can wait 15 minutes for cloud-init before the 40-minute deployment.
-      val url = client.run(item.connection, item.root, args, data, if (isNative) 3600L else 2700L)
-      val prefix = "https://" + item.domain + "/pair#"
-      if (!url.startsWith(prefix) || !url.removePrefix(prefix).matches(Regex("[0-9A-HJKMNP-TV-Z]{8}"))) {
-        throw SetupFailure("CLAIM")
+      val args = "-c '" + script + "' easy " + item.domain + " " + item.review + " " + digest +
+        if (withCare) " care" else ""
+      val endpoint = "wss://${item.domain}/my-claw-app"
+      val installation = if (isNative) NativeCare(item.fingerprint, item.connection.port) else null
+      if (withCare && DeviceCredentials.nativeInstall(context, item.profile, endpoint)?.report != null) {
+        DeviceCredentials.recordInstallation(context, item.profile, endpoint, installation)
       }
+      // The optional care step runs inside the same verified installer session, before pairing.
+      val seconds = when { withCare -> 4200L; isNative -> 3600L; else -> 2700L }
+      val output = client.run(item.connection, item.root, args, data, seconds, exactOutput = withCare)
+      val (url, report) = GuidedProtocol.receipt(output, item.domain, withCare)
       if (client.ipv4(item.domain) != item.connection.host) throw SetupFailure("ADDRESS")
       if (item.profile != DeviceCredentials.active(context)) throw SetupFailure("PROFILE")
       // A settings hint must never cost the user an already issued invitation.
       runCatching {
-        DeviceCredentials.recordInstallation(context, item.profile, "wss://${item.domain}/my-claw-app", isNative)
+        DeviceCredentials.recordInstallation(context, item.profile, endpoint, installation?.checked(report))
       }
       if (protect) {
         afterPairing?.connection?.disconnect()
@@ -248,6 +263,7 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       }.getOrNull()
       Arguments.createMap().apply {
         putString("url", url)
+        if (report != null) putString("care", report)
         if (freeMiB != null) putDouble("diskFreeMiB", freeMiB.toDouble())
       }
     } finally {
@@ -278,8 +294,59 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
 
   @ReactMethod fun manage(url: String, action: String, promise: Promise) = enter(promise) {
     val result = care.manage(url, action)
-    if (action == "available" && result == false && DeviceCredentials.isNativeInstall(context, url)) "native"
+    val profile = DeviceCredentials.active(context)
+    if (action == "available" && result == false && DeviceCredentials.matchesProfile(context, profile, url) &&
+      DeviceCredentials.nativeInstall(context, profile, url) != null) "native"
     else result
+  }
+
+  /** Invitations alone never create this marker or grant an administrator connection. */
+  private fun installedHere(profile: String, url: String): NativeCare {
+    if (!supportsCare) throw SetupFailure("UNSUPPORTED")
+    if (!DeviceCredentials.matchesProfile(context, profile, url)) throw SetupFailure("PROFILE")
+    return DeviceCredentials.nativeInstall(context, profile, url) ?: throw SetupFailure("PROFILE")
+  }
+
+  @ReactMethod fun nativeReport(url: String, promise: Promise) = enter(promise) {
+    val record = installedHere(DeviceCredentials.active(context), url)
+    Arguments.createMap().apply {
+      record.fingerprint?.let { putString("fingerprint", it) }
+      record.port?.let { putInt("port", it) }
+      record.report?.let { putString("report", it) }
+      record.checkedAt?.let { putDouble("checkedAt", it.toDouble()) }
+    }
+  }
+
+  /** Fixed, one-shot administration of an existing native install. No install or pairing path. */
+  @ReactMethod fun nativeMaintain(opts: ReadableMap, promise: Promise) = enter(promise) {
+    val action = NativeAction.parse(opts.getString("action"))
+    val domain = client.host(opts.getString("domain"))
+    if (opts.getString("host") != domain) throw SetupFailure("PROFILE")
+    val url = opts.getString("url") ?: throw SetupFailure("PROFILE")
+    val profile = DeviceCredentials.active(context)
+    requireProfile(profile, domain, url)
+    val record = installedHere(profile, url)
+    val pending = record.pending(opts.getString("fingerprint"), opts.getInt("port"))
+    val ssh = client.authenticate(opts, domain)
+    active = ssh
+    try {
+      fun checkTarget() {
+        if (client.ipv4(domain) != ssh.host) throw SetupFailure("ADDRESS")
+        requireProfile(profile, domain, url)
+      }
+      checkTarget()
+      DeviceCredentials.recordInstallation(context, profile, url, pending)
+      val args = "-c 'exec /usr/bin/python3 -I -B - $domain ${action.command}'"
+      val output = client.run(ssh, opts.getString("user") == "root", args, asset("native-care.py"),
+        action.timeoutSeconds, exactOutput = true)
+      val report = GuidedProtocol.report(output)
+      checkTarget()
+      DeviceCredentials.recordInstallation(context, profile, url, pending.checked(report))
+      report
+    } finally {
+      active = null
+      ssh.disconnect()
+    }
   }
 
   @ReactMethod fun close(opts: ReadableMap, promise: Promise) = enter(promise) {

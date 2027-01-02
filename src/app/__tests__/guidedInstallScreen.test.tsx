@@ -253,6 +253,51 @@ test.each(['fresh', 'resume'])('native %s reviews the service and pairs without 
   expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: undefined });
 });
 
+test.each([
+  ['fresh', 'CARE1 ok ok ok ok no on unknown'],
+  ['fresh', 'CARE1 ok ok ok ok no busy unknown'],
+  ['resume', undefined],
+  ['resume', 'invalid secret output'],
+])('native %s requests care with consent, pairs even with optional result %s', async (mode, care) => {
+  const nativeMaintain = jest.fn();
+  NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true, nativeCare: true, nativeMaintain };
+  ssh.inspect.mockResolvedValueOnce({ ...nativePlan, mode });
+  ssh.apply.mockResolvedValueOnce({ url: 'https://' + host + '/pair#0123ABCD', diskFreeMiB: 12345, care });
+  await enterAccess(chooseNative);
+  expect(ssh.apply).not.toHaveBeenCalled();
+  expect(texts()).toContain(fr ? 'correctifs de sécurité Linux' : 'automatic Linux security updates');
+  expect(texts()).toContain(fr ? 'SSH et le pare-feu' : 'SSH and the firewall');
+  expect(texts()).toContain(fr ? 'sauvegardes' : 'backups');
+  expect(texts()).toContain(fr ? 'Mon VPS' : 'My VPS');
+  expect(texts()).not.toContain(protect);
+  await press(mode === 'fresh' ? installNative : resumeNative);
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session, nativeCare: true });
+  expect(nativeMaintain).not.toHaveBeenCalled();
+  expect(texts()).not.toContain('secret output');
+  await grant();
+  expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: undefined, diskFreeMiB: 12345 });
+});
+
+test.each(['45', '46'])('unsafe native setup stops before pairing on exit %s', async code => {
+  NativeModules.EasySsh = { ...ssh, nativeInstall: true, nativeCare: true };
+  ssh.inspect.mockResolvedValueOnce(nativePlan);
+  ssh.apply.mockRejectedValueOnce({ code: 'E_EASY_EXIT_' + code, message: 'sensitive output' });
+  await enterAccess(chooseNative);
+  await press(installNative);
+  expect(sockets).toHaveLength(0);
+  expect(texts()).toContain(code === '45' ? fr ? 'identité du serveur' : 'server identity'
+    : fr ? 'service privé' : 'private service');
+  expect(texts()).not.toContain('sensitive output');
+});
+
+test('native care is never sent with Docker installation', async () => {
+  NativeModules.EasySsh = { ...ssh, management: true, nativeInstall: true, nativeCare: true };
+  await enterAccess(chooseDocker);
+  expect(texts()).not.toContain(fr ? 'correctifs de sécurité Linux' : 'automatic Linux security updates');
+  await press(protect);
+  expect(ssh.apply).toHaveBeenCalledWith({ session: plan.session, protect: true });
+});
+
 test('native package contention keeps the target but requires a fresh review before resuming', async () => {
   NativeModules.EasySsh = { ...ssh, nativeInstall: true };
   ssh.inspect.mockResolvedValueOnce(nativePlan).mockResolvedValueOnce({ ...nativePlan, mode: 'resume', session: 'retry' });
