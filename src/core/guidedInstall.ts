@@ -109,6 +109,12 @@ const hints: Record<string, string> = {
 const resumeNative = frenchGuided
   ? 'Vérifie à nouveau ce même VPS pour reprendre.'
   : 'Check the same server again to resume.';
+const retryNativeLater = frenchGuided
+  ? 'Attends quelques minutes, puis vérifie à nouveau le même VPS depuis ce profil.'
+  : 'Wait a few minutes, then check the same server again from this profile.';
+const stopNative = frenchGuided
+  ? 'Ne réinitialise pas le VPS. Demande à ton hébergeur de vérifier le problème avant de reprendre.'
+  : 'Do not reset the VPS. Ask your provider to check the issue before resuming.';
 
 // Exit codes are scoped to the installer. In particular, 37 means already paired only for Docker.
 const nativeHints: Record<string, string> = {
@@ -132,6 +138,17 @@ const nativeHints: Record<string, string> = {
   EXIT_39: frenchGuided
     ? 'La vérification HTTPS a échoué avant l’installation. Vérifie la configuration de Nginx et des services du serveur. Aucun changement appliqué.'
     : 'HTTPS preflight failed before setup. Check nginx and the server services. No installation changes were made.',
+  EXIT_40: (frenchGuided ? 'Impossible de confirmer la fin de la préparation du VPS (cloud-init). '
+    : 'MyClaw could not confirm that server initialization (cloud-init) finished. ') + retryNativeLater,
+  EXIT_41: (frenchGuided ? 'Une autre installation occupe encore le gestionnaire de paquets (APT). '
+    : 'Another installation is still using the package manager (APT). ') + retryNativeLater,
+  EXIT_42: (frenchGuided ? 'Les paquets système ont besoin d’une réparation (dpkg). '
+    : 'The system packages need repair (dpkg). ') + stopNative,
+  EXIT_43: (frenchGuided ? 'La préparation du VPS a échoué (cloud-init). '
+    : 'Server initialization failed (cloud-init). ') + stopNative,
+  EXIT_44: frenchGuided
+    ? 'L’état de l’installation ne permet pas une reprise sûre. Ne réinitialise pas le VPS. Vérifie le profil et l’adresse du serveur, puis demande de l’aide.'
+    : 'Setup cannot safely resume from the current installation state. Do not reset the VPS. Check the profile and server address, then ask for help.',
 };
 
 export function installFailure(error: unknown, operation: 'probe' | 'inspect' | 'apply', runtime: 'native' | 'docker' = 'docker'): string {

@@ -16,6 +16,9 @@ const progress = {
   inspect: 'Checking the server…',
   apply: 'Installing MyClaw…',
 };
+const nativeSetupHint = fr
+  ? 'Garde MyClaw ouvert. MyClaw peut attendre jusqu’à 15 minutes que le VPS soit prêt. L’installation des logiciels et la vérification HTTPS peuvent ensuite prendre jusqu’à 40 minutes. En cas de coupure, reprends avec le même VPS et ce profil.'
+  : 'Keep MyClaw open. It can wait up to 15 minutes for the server to be ready. Installing packages and checking HTTPS can then take up to 40 minutes. If interrupted, resume with the same server and this profile.';
 
 export function Action({ label, onPress, secondary }: { label: string; onPress: () => void; secondary?: boolean }) {
   const styles = useThemedStyles(createStyles);
@@ -237,10 +240,10 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
           <View style={styles.card}>
             <ActivityIndicator />
             <Text style={styles.heading} accessibilityLiveRegion="polite">
-              {busy ? progress[busy] : 'Pairing your phone…'}
+              {native && fr && busy === 'apply' ? 'Installation de MyClaw…' : busy ? progress[busy] : 'Pairing your phone…'}
             </Text>
             {busy === 'apply' && <Text style={styles.hint}>
-              Keep MyClaw open. Setup can take several minutes. If interrupted, check the same server again to resume.
+              {native ? nativeSetupHint : 'Keep MyClaw open. Setup can take several minutes. If interrupted, check the same server again to resume.'}
             </Text>}
             {page === 'pair' && <Action label="Cancel pairing" onPress={back} secondary />}
           </View>

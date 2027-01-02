@@ -46,6 +46,21 @@ test('native diagnostics cannot inject server output into error text', () => {
   expect(installFailure({ code: 'E_EASY_EXIT_37' }, 'apply')).toContain('already paired');
 });
 
+test('native startup diagnostics distinguish temporary waits from problems that need help', () => {
+  for (const [status, detail, retry] of [
+    [40, 'cloud-init', true], [41, 'APT', true], [42, 'dpkg', false],
+    [43, 'cloud-init', false], [44, fr ? 'reprise' : 'resume', false],
+  ] as const) {
+    const error = { code: 'E_EASY_EXIT_' + status, message: 'SECRET' };
+    const message = installFailure(error, 'apply', 'native');
+    expect(message).toContain(detail);
+    expect(message).not.toMatch(/SECRET|Docker/);
+    if (retry) expect(message).toContain(fr ? 'même VPS depuis ce profil' : 'same server again from this profile');
+    else expect(message).toContain(fr ? 'Ne réinitialise pas' : 'Do not reset');
+    expect(installFailure(error, 'apply', 'docker')).toContain('Installation interrupted');
+  }
+});
+
 test('native diagnostics use the native exit table and never suggest installing Docker', () => {
   for (const code of ['E_EASY_NATIVE', 'E_EASY_DOCKER']) {
     const message = installFailure({ code, message: 'SECRET' }, 'inspect', 'native');
