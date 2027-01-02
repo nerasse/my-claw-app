@@ -7,6 +7,7 @@ import {
 } from '../core/guidedInstall';
 import { cancelPairing, pairingStatus, startGuidedPairing, type PairingStatus, type ProtectionChoice } from '../core/pairingClient';
 import { font, radius, space, useThemedStyles, type Palette } from '../theme';
+import { NativeInstallProgress, watchNativeInstall, type InstallProgress } from './NativeInstallProgress';
 
 type Page = 'welcome' | 'buy' | 'server' | 'verify' | 'password' | 'review' | 'defer' | 'pair';
 type Operation = 'probe' | 'inspect' | 'apply';
@@ -16,6 +17,11 @@ const progress = {
   inspect: 'Checking the server…',
   apply: 'Installing MyClaw…',
 };
+const nativeProgress = fr ? {
+  probe: 'Lecture de l’empreinte du VPS…',
+  inspect: 'Vérification de la configuration du VPS…',
+  apply: 'Préparation de l’installation…',
+} : progress;
 const nativeSetupHint = fr
   ? 'Garde MyClaw ouvert. MyClaw peut attendre jusqu’à 15 minutes que le VPS soit prêt. L’installation des logiciels et la vérification HTTPS peuvent ensuite prendre jusqu’à 40 minutes. En cas de coupure, reprends avec le même VPS et ce profil.'
   : 'Keep MyClaw open. It can wait up to 15 minutes for the server to be ready. Installing packages and checking HTTPS can then take up to 40 minutes. If interrupted, resume with the same server and this profile.';
@@ -77,6 +83,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
   const canProtect = !native && Platform.OS === 'android' && installer.management === true;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<Operation>();
+  const [installProgress, setInstallProgress] = useState<InstallProgress>();
   const password = useRef('');
   const profile = useRef<string | undefined>(undefined);
   const pending = useRef<Inspection | undefined>(undefined);
@@ -171,6 +178,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
     const controller = new AbortController();
     const { signal } = controller;
     active.current = controller;
+    let stopProgress: (() => void) | undefined;
     setError('');
     setBusy(operation);
     try {
@@ -207,6 +215,7 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
         if (canProtect !== !!protection || (protection === 'defer' && page !== 'defer')) throw new Error();
         // Native maintenance uses this reviewed connection. Its optional report
         // stays in My VPS, separate from the invitation and AI onboarding.
+        if (native) stopProgress = watchNativeInstall(session, nativeCare, signal, setInstallProgress);
         const result = await installer.apply({
           session,
           ...(nativeCare ? { nativeCare: true } : {}),
@@ -231,7 +240,11 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
     } finally {
       password.current = '';
       active.current = null;
-      if (!signal.aborted) setBusy(undefined);
+      if (!signal.aborted) {
+        stopProgress?.();
+        setInstallProgress(undefined);
+        setBusy(undefined);
+      }
     }
   }
 
@@ -245,10 +258,15 @@ export function GuidedInstallScreen({ installer, pairing, onAdvanced, onClose }:
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
         {busy || page === 'pair' ? (
           <View style={styles.card}>
-            <ActivityIndicator />
-            <Text style={styles.heading} accessibilityLiveRegion="polite">
-              {native && fr && busy === 'apply' ? 'Installation de MyClaw…' : busy ? progress[busy] : 'Pairing your phone…'}
-            </Text>
+            {installProgress ? <NativeInstallProgress progress={installProgress} /> : (
+              <>
+                <ActivityIndicator />
+                <Text style={styles.heading} accessibilityLiveRegion="polite">
+                  {busy ? (native ? nativeProgress : progress)[busy] :
+                    native && fr ? 'Connexion de ton téléphone…' : 'Pairing your phone…'}
+                </Text>
+              </>
+            )}
             {busy === 'apply' && <Text style={styles.hint}>
               {native ? nativeSetupHint : 'Keep MyClaw open. Setup can take several minutes. If interrupted, check the same server again to resume.'}
             </Text>}

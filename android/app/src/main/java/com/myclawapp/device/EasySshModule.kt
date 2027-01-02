@@ -8,6 +8,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.jcraft.jsch.Session
 import java.security.MessageDigest
 import java.util.UUID
@@ -233,7 +234,16 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       }
       // The optional care step runs inside the same verified installer session, before pairing.
       val seconds = when { withCare -> 4200L; isNative -> 3600L; else -> 2700L }
-      val output = client.run(item.connection, item.root, args, data, seconds, exactOutput = withCare)
+      val progress = if (!isNative) null else GuidedProgress { phase ->
+        if (active === item.connection) {
+          context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+            .emit("MyClawGuidedProgress", Arguments.createMap().apply {
+              putString("session", item.handle)
+              putString("phase", phase)
+            })
+        }
+      }
+      val output = client.run(item.connection, item.root, args, data, seconds, exactOutput = withCare, progress = progress)
       val (url, report) = GuidedProtocol.receipt(output, item.domain, withCare)
       if (client.ipv4(item.domain) != item.connection.host) throw SetupFailure("ADDRESS")
       if (item.profile != DeviceCredentials.active(context)) throw SetupFailure("PROFILE")
