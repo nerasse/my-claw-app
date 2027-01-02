@@ -10,6 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
 
 /**
  * This device's credential on each server it uses (docs/servers.md). A credential belongs to a
@@ -62,18 +63,33 @@ object DeviceCredentials {
       .apply()
   }
 
-  /** Local settings hint for the phone that installed this host. Never grants maintenance access. */
-  internal fun isNativeInstall(context: Context, url: String): Boolean =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-      .getString("nativeInstall@${active(context)}", null)?.let(::decrypt) == url
+  /** Private to the installing profile. The pre-care format is exactly the encrypted WSS URL.
+   * Never treat an unreadable pin as an opportunity to trust a replacement. */
+  internal fun nativeInstall(context: Context, profile: String, url: String): NativeCare? {
+    val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .getString("nativeInstall@$profile", null) ?: return null
+    val raw = decrypt(stored) ?: throw SetupFailure("KEY")
+    if (raw.startsWith("wss://")) return if (raw == url) NativeCare() else null
+    val record = JSONObject(raw)
+    if (record.getString("profile") != profile) throw SetupFailure("PROFILE")
+    if (record.getString("url") != url) return null
+    return NativeCare(record.getString("fingerprint"), record.getInt("port"),
+      if (record.has("report")) record.getString("report") else null,
+      if (record.has("checkedAt")) record.getLong("checkedAt") else null)
+  }
 
-  internal fun recordInstallation(context: Context, profile: String, url: String, isNative: Boolean) {
+  /** A pin and its optional report are one atomic value. No password, invitation or private key. */
+  internal fun recordInstallation(context: Context, profile: String, url: String, native: NativeCare?) {
+    if (active(context) != profile) throw SetupFailure("PROFILE")
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val key = "nativeInstall@$profile"
-    if (isNative) {
-      val encrypted = encrypt(url) ?: return
-      prefs.edit().putString(key, encrypted).apply()
-    } else if (prefs.getString(key, null)?.let(::decrypt) == url) {
+    if (native != null) {
+      val record = JSONObject().put("profile", profile).put("url", url)
+        .put("fingerprint", requireNotNull(native.fingerprint)).put("port", requireNotNull(native.port))
+      native.report?.let { record.put("report", it).put("checkedAt", requireNotNull(native.checkedAt)) }
+      val encrypted = requireNotNull(encrypt(record.toString()))
+      check(prefs.edit().putString(key, encrypted).commit())
+    } else if (nativeInstall(context, profile, url) != null) {
       prefs.edit().remove(key).apply()
     }
   }

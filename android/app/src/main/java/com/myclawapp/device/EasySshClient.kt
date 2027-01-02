@@ -17,9 +17,6 @@ import java.security.MessageDigest
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
-/** The UI uses only known error codes. Never forward a terminal or library error to diagnostics. */
-internal class SetupFailure(val code: String) : Exception()
-
 internal class EasySshClient(private val deadline: ScheduledExecutorService) {
   class Pin(private val expected: String? = null) : HostKeyRepository {
     var fingerprint: String? = null
@@ -110,8 +107,7 @@ internal class EasySshClient(private val deadline: ScheduledExecutorService) {
   }
 
   fun authenticate(opts: ReadableMap, domain: String): Session {
-    val expected = opts.getString("fingerprint").orEmpty()
-    require(expected.matches(Regex("SHA256:[a-zA-Z0-9+/]{43}")))
+    val expected = GuidedProtocol.fingerprint(opts.getString("fingerprint"))
     val pin = Pin(expected)
     val ssh = session(opts, pin)
     try {
@@ -132,10 +128,11 @@ internal class EasySshClient(private val deadline: ScheduledExecutorService) {
     }
   }
 
-  fun run(ssh: Session, root: Boolean, args: String, input: ByteArray, seconds: Long): String {
+  fun run(ssh: Session, root: Boolean, args: String, input: ByteArray, seconds: Long,
+          exactOutput: Boolean = false): String {
     val elevation = if (root) "" else "sudo -n -- "
     return exec(ssh, elevation + "/usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C /bin/bash " + args,
-      input, seconds)
+      input, seconds, exactOutput)
   }
 
   fun maintain(ssh: Session, command: String): String {
@@ -143,7 +140,8 @@ internal class EasySshClient(private val deadline: ScheduledExecutorService) {
     return exec(ssh, command, byteArrayOf(), if (command == "backup") 2500 else 480)
   }
 
-  private fun exec(ssh: Session, command: String, input: ByteArray, seconds: Long): String {
+  private fun exec(ssh: Session, command: String, input: ByteArray, seconds: Long,
+                   exactOutput: Boolean = false): String {
     val channel = ssh.openChannel("exec") as ChannelExec
     val timeout = deadline.schedule({ ssh.disconnect() }, seconds, TimeUnit.SECONDS)
     try {
@@ -167,7 +165,8 @@ internal class EasySshClient(private val deadline: ScheduledExecutorService) {
       }
       if (timeout.isDone) throw SetupFailure("TIMEOUT")
       if (channel.exitStatus != 0) throw SetupFailure("EXIT_" + channel.exitStatus)
-      return out.toString("UTF-8").trim()
+      val output = out.toString("UTF-8")
+      return if (exactOutput) output.removeSuffix("\n") else output.trim()
     } finally {
       timeout.cancel(false)
       channel.disconnect()

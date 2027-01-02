@@ -42,6 +42,19 @@ function prepare(file, expected, output, platform) {
         if (names.filter(entry => entry === path).length !== 1) throw Error('Incomplete or duplicate native bootstrap');
         entries['native-' + name] = script(path);
       }
+      // The first care.py supported diagnostics only. Require an explicit
+      // protocol declaration from the receiver before offering activation.
+      const withCare = entries['native-receive.sh'].toString('utf8')
+        .startsWith('#!/usr/bin/env bash\n# native-care-v1\n');
+      if (withCare && !names.includes('native/care.py')) throw Error('Missing native care helper');
+      if (names.includes('native/care.py')) {
+        if (names.filter(entry => entry === 'native/care.py').length !== 1) throw Error('Duplicate native care helper');
+        const helper = member('native/care.py');
+        if (!/^#!\/usr\/bin\/(?:env )?python3\n/.test(helper.toString('utf8')) || helper.includes(0)) {
+          throw Error('Invalid native care helper');
+        }
+        if (withCare) entries['native-care.py'] = helper;
+      }
     }
     // Pin the maintenance code separately from the engine so a paired phone can
     // review its existing host without deploying a newer engine or a new helper.
@@ -54,7 +67,7 @@ function prepare(file, expected, output, platform) {
   }
   const assets = join(output, 'easy');
   mkdirSync(assets, {recursive: true});
-  for (const name of nativeScripts) {
+  for (const name of [...nativeScripts, 'care.py']) {
     const asset = 'native-' + name;
     if (!(asset in entries)) rmSync(join(assets, asset), {force: true});
   }
