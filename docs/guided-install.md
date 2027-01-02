@@ -57,6 +57,13 @@ device credential and waits for the server to report its available models.
 The phone closes SSH and continues to AI setup. The Linux installer uses systemd, the standard
 MyClaw update timer, nginx and automatic certificate renewal. No recovery kit is required here.
 
+On a new VPS, native setup can wait up to 15 minutes for the provider’s initialization
+(cloud-init) before a deployment of up to 40 minutes. The Android transfer and installation
+request times out after one hour. Keep MyClaw open. If initialization is still pending or
+APT is busy, wait a few minutes, then check the same server again from the same profile. Verify the fingerprint
+and review the new plan. If cloud-init failed, dpkg needs repair or the installer cannot safely
+resume, keep the VPS intact and have the issue checked before retrying.
+
 **Docker mode** installs Docker if needed and changes host networking. On Android the guided
 build recommends **Install and protect** or **Resume and protect**. Keep the provider console
 available for the [recovery check](#protect-the-vps-on-android). The result appears before AI

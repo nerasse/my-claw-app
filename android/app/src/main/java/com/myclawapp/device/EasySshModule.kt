@@ -214,7 +214,8 @@ class EasySshModule(private val context: ReactApplicationContext) : ReactContext
       val digest = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
       val script = asset(item.runtime.receive).toString(Charsets.UTF_8).replace("'", "'\\''")
       val args = "-c '" + script + "' easy " + item.domain + " " + item.review + " " + digest
-      val url = client.run(item.connection, item.root, args, data, 2700)
+      // Native setup can wait 15 minutes for cloud-init before the 40-minute deployment.
+      val url = client.run(item.connection, item.root, args, data, if (isNative) 3600L else 2700L)
       val prefix = "https://" + item.domain + "/pair#"
       if (!url.startsWith(prefix) || !url.removePrefix(prefix).matches(Regex("[0-9A-HJKMNP-TV-Z]{8}"))) {
         throw SetupFailure("CLAIM")

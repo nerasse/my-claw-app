@@ -253,6 +253,31 @@ test.each(['fresh', 'resume'])('native %s reviews the service and pairs without 
   expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: undefined });
 });
 
+test('native package contention keeps the target but requires a fresh review before resuming', async () => {
+  NativeModules.EasySsh = { ...ssh, nativeInstall: true };
+  ssh.inspect.mockResolvedValueOnce(nativePlan).mockResolvedValueOnce({ ...nativePlan, mode: 'resume', session: 'retry' });
+  let fail!: (error: unknown) => void;
+  ssh.apply.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  await enterAccess(chooseNative);
+  await press(installNative);
+  for (const text of ['15 minutes', '40 minutes', 'HTTPS', fr ? 'ce profil' : 'this profile']) {
+    expect(texts()).toContain(text);
+  }
+  await act(async () => { fail({ code: 'E_EASY_EXIT_41', message: 'SECRET' }); });
+  expect(texts()).toContain('APT');
+  expect(texts()).not.toContain('SECRET');
+  expect(field('Server address').props.value).toBe(host);
+  expect(ssh.close).toHaveBeenCalledWith({ session: plan.session });
+  expect(sockets).toHaveLength(0);
+  await checkServer();
+  expect(ssh.probe).toHaveBeenCalledTimes(2);
+  expect(ssh.apply).toHaveBeenCalledTimes(1);
+  await press(resumeNative);
+  expect(ssh.apply).toHaveBeenLastCalledWith({ session: 'retry' });
+  await grant();
+  expect(pairingStatus()).toMatchObject({ phase: 'granted', protection: undefined });
+});
+
 test.each([
   { choice: chooseNative, response: plan },
   { choice: chooseNative, response: { ...nativePlan, mode: 'migrate' } },
