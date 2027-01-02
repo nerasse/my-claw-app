@@ -1,4 +1,4 @@
-import { emptyProfile, installClaim, installFailure, installTarget } from '../guidedInstall';
+import { emptyProfile, frenchGuided as fr, installClaim, installFailure, installTarget } from '../guidedInstall';
 import { deviceBridge } from '../nativeBridge';
 
 const form = { host: 'vps.example.org', domain: '', port: '22', user: 'root' };
@@ -44,4 +44,23 @@ test('native diagnostics cannot inject server output into error text', () => {
     expect(installFailure({ code, message: 'SECRET' }, 'inspect')).not.toContain('SECRET');
   }
   expect(installFailure({ code: 'E_EASY_EXIT_37' }, 'apply')).toContain('already paired');
+});
+
+test('native diagnostics use the native exit table and never suggest installing Docker', () => {
+  for (const code of ['E_EASY_NATIVE', 'E_EASY_DOCKER']) {
+    const message = installFailure({ code, message: 'SECRET' }, 'inspect', 'native');
+    expect(message).toContain('incompatible');
+    expect(message).not.toContain('SECRET');
+  }
+  for (const code of ['E_EASY_EXIT_33', 'E_EASY_EXIT_34', 'E_EASY_EXIT_35', 'E_EASY_EXIT_36']) {
+    const message = installFailure({ code }, 'apply', 'native');
+    expect(message).toContain(fr ? 'même VPS' : 'same server');
+    expect(message).not.toContain('Docker');
+  }
+  expect(installFailure({ code: 'E_EASY_EXIT_38' }, 'apply', 'native')).toContain(fr ? 'déjà associé' : 'already paired');
+  for (const [code, detail] of [['E_EASY_EXIT_37', 'Linux'], ['E_EASY_EXIT_39', 'HTTPS']] as const) {
+    const message = installFailure({ code, message: 'SECRET' }, 'apply', 'native');
+    expect(message).toContain(detail);
+    expect(message).not.toMatch(/incompatible|SECRET/);
+  }
 });
