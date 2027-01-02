@@ -1,7 +1,7 @@
 // Verify bytes before reading any installer script. Never extract paths from the archive.
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
-const {mkdirSync, readFileSync, statSync, writeFileSync} = require('node:fs');
+const {mkdirSync, readFileSync, rmSync, statSync, writeFileSync} = require('node:fs');
 const {join} = require('node:path');
 
 function prepare(file, expected, output, platform) {
@@ -12,11 +12,12 @@ function prepare(file, expected, output, platform) {
   if (createHash('sha256').update(bytes).digest('hex') !== expected) {
     throw Error('Guided installer checksum mismatch');
   }
-  function member(name) {
-    return execFileSync('tar', ['-xzOf', '-', name], {
+  function tar(...args) {
+    return execFileSync('tar', args, {
       input: bytes, windowsHide: true, maxBuffer: 64_000,
     });
   }
+  const member = name => tar('-xzOf', '-', name);
   function script(name) {
     const data = member(name);
     if (!data.toString('utf8').startsWith('#!/usr/bin/env bash\n') || data.includes(0)) {
@@ -30,7 +31,18 @@ function prepare(file, expected, output, platform) {
     'receive.sh': script('receive.sh'),
     'myclaw-easy.bin': bytes,
   };
+  const nativeScripts = ['check.sh', 'receive.sh'];
   if (platform === '--android') {
+    // Older reviewed packages have no native directory. Any native package must
+    // supply exactly one of each bootstrap, even if a previous build supplied both.
+    const names = tar('-tzf', '-').toString('utf8').split(/\r?\n/).filter(name => name.startsWith('native/'));
+    if (names.length) {
+      for (const name of nativeScripts) {
+        const path = 'native/' + name;
+        if (names.filter(entry => entry === path).length !== 1) throw Error('Incomplete or duplicate native bootstrap');
+        entries['native-' + name] = script(path);
+      }
+    }
     // Pin the maintenance code separately from the engine so a paired phone can
     // review its existing host without deploying a newer engine or a new helper.
     const files = ['manage.py', 'run.sh', 'install.sh', 'install.py', 'stack.py',
@@ -40,8 +52,13 @@ function prepare(file, expected, output, platform) {
     entries['check-protection.py'] = readFileSync(join(__dirname, 'check-protection.py'), 'utf8')
       .replace(/\r\n/g, '\n').replace("'@FILES@'", JSON.stringify(files)).replace('@CURRENT@', hash.digest('hex'));
   }
-  mkdirSync(join(output, 'easy'), {recursive: true});
-  for (const [name, data] of Object.entries(entries)) writeFileSync(join(output, 'easy', name), data);
+  const assets = join(output, 'easy');
+  mkdirSync(assets, {recursive: true});
+  for (const name of nativeScripts) {
+    const asset = 'native-' + name;
+    if (!(asset in entries)) rmSync(join(assets, asset), {force: true});
+  }
+  for (const [name, data] of Object.entries(entries)) writeFileSync(join(assets, name), data);
 }
 
 if (require.main === module) prepare(...process.argv.slice(2));
